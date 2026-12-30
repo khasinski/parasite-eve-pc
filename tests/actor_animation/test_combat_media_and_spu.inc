@@ -2574,7 +2574,7 @@ static int original_icon_packets(PeDisc *disc,PeDiscFile *executable)
     unsigned count=(g_ResidentDataPack.directory.itemBaseData-g_ResidentDataPack.directory.glyphDescriptors)/8;
     const uint64_t hashes[]={UINT64_C(0xd4de41434c6d79f9),UINT64_C(0xbdb11c6f91760571)};
     const int positions[3][2]={{23,45},{-17,-9},{65533,65534}};
-    static _Alignas(16) u8 arena[0x4000+16];
+    static _Alignas(16) u8 arena[DRAW_PACKET_ARENA_BYTES+16];
     u8 *cursor=g_DrawPacketCursor,*base=g_DrawPacketArenaBase;u32 *entry=g_DrawOrderingTableEntry;
     int x=g_TextCursorX,y=g_TextCursorY,dim=g_DrawTextDimmed;
     u32 color=g_DrawPrimColor,shaded=g_DrawColorShaded;
@@ -2600,9 +2600,9 @@ static int original_icon_packets(PeDisc *disc,PeDiscFile *executable)
             for(size_t i=sizeof(RenderNativeTag)+36;i<sizeof(*quad)+16;++i) if(arena[i]!=0xA5) valid=0;
         }
         if(hash!=hashes[dark]) valid=0;
-        g_DrawPacketCursor=arena+0x4000-sizeof(RenderTexturedQuad);
+        g_DrawPacketCursor=arena+DRAW_PACKET_ARENA_BYTES-sizeof(RenderTexturedQuad);
         uintptr_t head=ordering.address;Draw_EmitGlyph(123,2);
-        if(ordering.address!=head || g_DrawPacketCursor!=arena+0x4000-sizeof(RenderTexturedQuad)) valid=0;
+        if(ordering.address!=head || g_DrawPacketCursor!=arena+DRAW_PACKET_ARENA_BYTES-sizeof(RenderTexturedQuad)) valid=0;
     }
     /* USA 8005EB64: all descriptor sprite payloads and draw-page commands. */
     const uint64_t sprite_hashes[]={UINT64_C(0x0215f3979ba18173),UINT64_C(0x54f0e01143881453)};
@@ -2630,7 +2630,7 @@ static int original_icon_packets(PeDisc *disc,PeDiscFile *executable)
         size_t pair=sizeof(RenderSpritePacket)+sizeof(RenderDrawModePacket);
         for(unsigned missing=0;missing<=8;missing+=8) {
             ordering.address=0xFFFFFF;
-            g_DrawPacketCursor=arena+0x4000-pair+missing;
+            g_DrawPacketCursor=arena+DRAW_PACKET_ARENA_BYTES-pair+missing;
             u8 *failed_cursor=g_DrawPacketCursor;
             memset(failed_cursor,0xA5,pair-missing+16);
             Draw_AllocSprite(0x77);
@@ -2679,9 +2679,9 @@ static int original_icon_packets(PeDisc *disc,PeDiscFile *executable)
             for(size_t i=used;i<sizeof(*quad)+16;++i) if(arena[i]!=0xA5) valid=0;
         }
         if(hash!=text_hashes[dark]) valid=0;
-        g_TextRenderMode=0;g_DrawPacketCursor=arena+0x4000-sizeof(RenderTexturedQuad);
+        g_TextRenderMode=0;g_DrawPacketCursor=arena+DRAW_PACKET_ARENA_BYTES-sizeof(RenderTexturedQuad);
         uintptr_t head=ordering.address;Draw_AllocTexturedQuad(7);
-        if(ordering.address!=head || g_DrawPacketCursor!=arena+0x4000-sizeof(RenderTexturedQuad)) valid=0;
+        if(ordering.address!=head || g_DrawPacketCursor!=arena+DRAW_PACKET_ARENA_BYTES-sizeof(RenderTexturedQuad)) valid=0;
     }
     /* Whole USA 8006062C execution, including nested cursor stack, number,
      * optional minus sprite, bar slices, colour reset and final draw page. */
@@ -2738,13 +2738,13 @@ static int original_icon_packets(PeDisc *disc,PeDiscFile *executable)
     for(unsigned remaining=0;remaining<=768;remaining+=8) {
         RenderNativeTag ordering={0xFFFFFF,0x9876};
         memset(arena,0xA5,sizeof(arena));
-        g_DrawPacketArenaBase=arena;g_DrawPacketCursor=arena+0x4000-remaining;
+        g_DrawPacketArenaBase=arena;g_DrawPacketCursor=arena+DRAW_PACKET_ARENA_BYTES-remaining;
         u8 *start=g_DrawPacketCursor;
         g_DrawOrderingTableEntry=(u32 *)&ordering;g_TextCursorStackPtr=g_TextCursorStackBottom;
         Draw_SetCursor(23,45);Draw_SetFontVariant(0);Draw_SetTextDimmed(0);Draw_SetColor(0xE1A25C);
         Draw_AllocTexturedRectAlt(-99,24);
         if(g_TextCursorX!=23 || g_TextCursorY!=45 || g_TextCursorStackPtr!=g_TextCursorStackBottom ||
-           g_DrawPacketCursor<start || g_DrawPacketCursor>arena+0x4000 || ordering.length!=0x9876) valid=0;
+           g_DrawPacketCursor<start || g_DrawPacketCursor>arena+DRAW_PACKET_ARENA_BYTES || ordering.length!=0x9876) valid=0;
         uintptr_t previous=0xFFFFFF;u8 *packet=start;
         for(unsigned count=0;packet<g_DrawPacketCursor && count<16;++count) {
             RenderNativeTag *tag=(RenderNativeTag *)packet;

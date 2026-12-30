@@ -361,7 +361,6 @@ void Asset_ResetGameState(void)
 void Boot_InitMemoryLayout(void) {
     u8 *ptr;
     u8 *ptr2;
-    s32 const_8000;
     s32 const_48000;
     u8 *tmp;
 
@@ -382,7 +381,6 @@ void Boot_InitMemoryLayout(void) {
     g_GameState.scene_object_work = ptr2;
     /* Each of the two ordering tables holds 4096 native PsyZ tags. */
     ptr2 = ptr + 0x1000 * sizeof(RenderNativeTag);
-    const_8000 = 0x8000;
     g_OtBufferTable[0] = ptr;
     ptr += 2 * 0x1000 * sizeof(RenderNativeTag);
     g_RenderOtBufferBaseAlt[0] = ptr2;
@@ -392,9 +390,9 @@ void Boot_InitMemoryLayout(void) {
     g_RenderScratchBufferBase[0] = ptr;
     ptr += const_48000;
     g_GameState.unk_170 = ptr2;
-    ptr2 = ptr + 0x4000;
+    ptr2 = ptr + DRAW_PACKET_ARENA_BYTES;
     g_RenderFrontBufferBase[0] = ptr;
-    ptr += const_8000;
+    ptr += 2 * DRAW_PACKET_ARENA_BYTES;
     g_RenderBackBufferBase[0] = ptr2;
     ptr2 = ptr + RENDER_ANIM_BUFFER_BYTES;
     g_GameState.script_sprite_buffer = ptr2;

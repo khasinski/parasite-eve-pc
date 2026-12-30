@@ -104,7 +104,7 @@ void pe_icon_part(int sprite, int u, int v, int w, int h, int dx, int dy, int dw
     RenderTexturedQuad *q;
     RenderNativeTag *ot;
     int x0, y0;
-    if (!g || used >= 0x4000 || sizeof *q >= 0x4000 - used) return;
+    if (!g || used >= DRAW_PACKET_ARENA_BYTES || sizeof *q >= DRAW_PACKET_ARENA_BYTES - used) return;
     q = (RenderTexturedQuad *)g_DrawPacketCursor;
     g_DrawPacketCursor += sizeof *q;
     q->color.word = g_DrawTextDimmed ? g_DrawColorShaded : g_DrawPrimColor;
