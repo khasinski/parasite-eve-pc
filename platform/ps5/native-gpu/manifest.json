@@ -2618,7 +2618,7 @@
     },
     {
       "path": "include/pe1/boot_display.h",
-      "sha256": "452506a946e347f961a81a7208bd0dce5823e357f350d44fb68cf18889a4c599"
+      "sha256": "3b0bb7ee575acd74106aa3c7847a4630dfa76febf486f1476a2fa139295f9be7"
     },
     {
       "path": "include/pe1/boot_services.h",
@@ -2646,7 +2646,7 @@
     },
     {
       "path": "include/pe1/crash_report.h",
-      "sha256": "06384a966b01588b1887a387658e85b2da3daa63847ace51cbb15d9fc93d28af"
+      "sha256": "3934bcba07e50a6bdf0b7e9093dd6f994c6247a6d421a2a961dd274d78a7e64e"
     },
     {
       "path": "include/pe1/dialogue_alpha.h",

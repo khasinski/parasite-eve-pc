@@ -1259,13 +1259,13 @@ static int original_credit_playback(PeDisc *disc)
     if(BootDisplay_StepPlaybackTransfer(&late_read)!=-1)return 0;
     if(BootDisplay_WaitForCdAndRestoreCallbacks() || BootDisplay_WaitForCdAndRestoreCallbacks())return 0;
     for(unsigned fault=0;fault<2;++fault){
-        g_BootDisplayState=g_BootDisplayDone=0;
+        g_BootDisplayState=g_BootDisplayDone=g_BootDisplayMusicLost=0;
         g_BootDisplayPlaybackEndPos=start+3;g_BootDisplayPlaybackFile.size=3*2048;
         if(BootDisplay_StartPlayback())return 0;
         u64 bytes=disc->image_size;if(fault)disc->image_size=0;
         Psyz_CdPullSamples(actual,frames);disc->image_size=bytes;
         for(unsigned i=0;i<32;++i)VSync(0);
-        if(!g_BootDisplayPlaybackEnded || (fault && (g_BootDisplayState!=-1 || g_BootDisplayDone!=-1)) ||
+        if(!g_BootDisplayPlaybackEnded || g_BootDisplayState || g_BootDisplayDone || g_BootDisplayMusicLost!=(s32)fault ||
            (!fault && g_BootDisplayPlaybackCurrentPos!=start+3) || BootDisplay_WaitForCdAndRestoreCallbacks())return 0;
         g_BootDisplayPlaybackFile=file;g_BootDisplayPlaybackEndPos=end;
     }
@@ -1282,13 +1282,15 @@ static int original_credit_playback(PeDisc *disc)
         printf("Original credits full sprite flow: images=%u status=%d frame=%u timer=%d state=%d done=%d vblanks=%u pcm=%u nonzero=%u seen=%08x probes=%u pixels=%u\n",
             images,status,g_BootDisplayFrameCounter,g_BootDisplayStateTimer,g_BootDisplayState,g_BootDisplayDone,
             credits_vblanks,credits_pcm_frames,credits_pcm_nonzero,credits_seen_images,credits_pixel_probes,credits_visible_pixels);
-        if(status || g_BootDisplayDone!=1 || g_BootDisplayPlaybackActive || !g_BootDisplayPlaybackEnded ||
+        if(status || g_BootDisplayMusicLost || g_BootDisplayDone!=1 || g_BootDisplayPlaybackActive || !g_BootDisplayPlaybackEnded ||
            !credits_pcm_nonzero || g_BootDisplayFrameCounter!=(images?14157:14028) ||
            credits_pixel_probes<10 || credits_visible_pixels<1000 ||
            (images && (g_BootDisplayStateTimer!=30 || g_BootDisplayState!=7 || credits_seen_images!=0x3fffffffu)))return 0;
     }
     g_BootDisplayPlaybackFilePath="missing-credits.xa";g_GameStateFlags=0;
-    if(BootDisplay_RunDisplay()!=-2 || g_BootDisplayPlaybackActive)return 0;
+    /* No music file (an incomplete Disc 2): the whole staff roll plays in silence. */
+    if(BootDisplay_RunDisplay()!=0 || !g_BootDisplayMusicLost || g_BootDisplayDone!=1 ||
+       g_BootDisplayFrameCounter!=14028 || g_BootDisplayPlaybackActive)return 0;
     u8 *workspace=g_CdLoadAreaBase;g_CdLoadAreaBase=NULL;
     if(BootDisplay_RunDisplay()!=-1 || g_BootDisplayPlaybackActive)return 0;
     g_CdLoadAreaBase=workspace;
