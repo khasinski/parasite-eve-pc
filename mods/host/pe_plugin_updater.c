@@ -231,6 +231,25 @@ static int clear_leftovers(const char *mods) {
     return clear_dir(dir);
 }
 
+static int read_installed(const char *mods, Package *pkg);
+static int has_file(const Package *pkg, const char *name);
+
+static char s_conflict[128];   /* the file foreign_file found */
+
+/* Whether a file of the package is already in mods without `installed`, the package's own record, listing it: the
+ * player's copy or another package's. Installing would replace it for good. */
+static int foreign_file(const char *mods, const Package *pkg, const Package *installed) {
+    char path[1400];
+    for (int i = 0; i < pkg->count; i++) {
+        snprintf(path, sizeof path, "%s/%s", mods, pkg->files[i]);
+        if (!file_exists(path) || has_file(installed, pkg->files[i])) continue;
+        SDL_strlcpy(s_conflict, pkg->files[i], sizeof s_conflict);
+        return 1;
+    }
+    return 0;
+}
+
+/* -1: failed. -3: a file in mods is not this package's (s_conflict). */
 static int stage_release(const char *zip, const char *mods, Package *pkg, const char *archive) {
     char dir[1100], pending[1100], path[1400];
     snprintf(dir, sizeof dir, "%s/.pending-%llu", mods, (unsigned long long)SDL_GetTicksNS());
@@ -273,14 +292,19 @@ static int stage_release(const char *zip, const char *mods, Package *pkg, const 
             if (fclose(fp)) ok = 0;
         }
     } else ok = 0;
-    if (ok && SDL_RenamePath(dir, pending)) return 0;
+    Package installed = {0};
+    SDL_strlcpy(installed.owner, pkg->owner, sizeof installed.owner);
+    SDL_strlcpy(installed.repo, pkg->repo, sizeof installed.repo);
+    if (read_installed(mods, &installed)) installed.count = 0;
+    const int foreign = ok && foreign_file(mods, pkg, &installed);
+    if (ok && !foreign && SDL_RenamePath(dir, pending)) return 0;
     SDL_RemovePath(path);
     for (int i = 0; i < pkg->count; i++) {
         snprintf(path, sizeof path, "%s/%s", dir, pkg->files[i]);
         SDL_RemovePath(path);
     }
     SDL_RemovePath(dir);
-    return -1;
+    return foreign ? -3 : -1;
 }
 
 int pe_plugin_updater_stage(const char *zip, const char *sums, const char *archive,
@@ -294,7 +318,8 @@ int pe_plugin_updater_stage(const char *zip, const char *sums, const char *archi
     SDL_strlcpy(pkg.owner, owner, sizeof pkg.owner);
     SDL_strlcpy(pkg.repo, repo, sizeof pkg.repo);
     SDL_strlcpy(pkg.tag, tag, sizeof pkg.tag);
-    return stage_release(zip, mods, &pkg, archive) ? -2 : 0;
+    const int result = stage_release(zip, mods, &pkg, archive);
+    return result == -3 ? -3 : result ? -2 : 0;
 }
 
 static int save_installed_tag(const Package *pkg);
@@ -406,7 +431,8 @@ static int restore_pending(const char *mods, const char *dir, const Package *pkg
     return 0;
 }
 
-/* -1: try again on the next start. -2: a staged file is lost, so it never can; nothing is changed. */
+/* -1: try again on the next start. -2: a staged file is lost, so it never can; nothing is changed.
+ * -3: a file in mods is not this package's (s_conflict); nothing is changed. */
 static int install_pending(const char *mods, const char *dir, const Package *pkg) {
     char src[1400], dst[1400], backup[1400], ready[1200];
     Package previous = {0};
@@ -423,6 +449,12 @@ static int install_pending(const char *mods, const char *dir, const Package *pkg
     if (!file_exists(backup) && !read_record(dst, &previous) && copy_whole(dst, backup)) return -1;
     previous = (Package){0};
     if (read_previous(dir, &previous)) return -1;
+    if (!previous.count) {   /* a record that is there but can't be read says nothing about whose the files are */
+        SDL_PathInfo info;
+        snprintf(src, sizeof src, "%s/.installed", mods);
+        if ((SDL_GetPathInfo(src, &info) && info.type != SDL_PATHTYPE_DIRECTORY) || SDL_GetPathInfo(dst, &info)) return -1;
+    }
+    if (foreign_file(mods, pkg, &previous)) return -3;   /* copied in since the download */
     for (int i = 0; i < pkg->count; i++) {
         const char *name = pkg->files[i];
         snprintf(src, sizeof src, "%s/%s", dir, name);
@@ -488,6 +520,7 @@ static int uninstall_package(const char *mods, const char *dir, const char *mark
         if (read_installed(mods, &pkg) || !pkg.count) return -1;
         for (int i = 0; i < pkg.count; i++) {
             SDL_PathInfo info;
+            if (in_other_package(mods, &pkg, pkg.files[i])) continue;   /* still in use there */
             snprintf(original, sizeof original, "%s/%s", mods, pkg.files[i]);
             snprintf(backup, sizeof backup, "%s/removed-%d", dir, i);
             if (!SDL_GetPathInfo(original, &info)) continue;
@@ -555,6 +588,10 @@ void pe_plugin_updater_apply_pending(void) {
         pe_mod_log(NULL, "mod updater: pending installation failed");
         if (result == -2 && SDL_RemovePath(path)) {
             pe_mod_log(NULL, "mod updater: a downloaded file is missing. Install the mod again");
+            clear_leftovers(mods);
+        }
+        if (result == -3 && SDL_RemovePath(path)) {
+            pe_mod_log(NULL, "mod updater: %s in mods is not from this mod. Move it away, then install again", s_conflict);
             clear_leftovers(mods);
         }
         return;
@@ -957,7 +994,7 @@ static int install_worker(void *ud) {
         return 0;
     }
 
-    set_status("Verifying SHA-256 and staging files...");
+    set_status("Checking and unpacking the download...");
     MemBuf sums;
     const int fetched = !curl_get_mem(surl, &sums, err, sizeof err);
     int result = -1;
@@ -970,8 +1007,11 @@ static int install_worker(void *ud) {
     }
     SDL_RemovePath(zip_path);
     if (result) {
+        char conflict[200];
+        snprintf(conflict, sizeof conflict, "%s is already in mods. Move it away first", s_conflict);
         const char *message = !fetched ? "Could not download SHA256SUMS" :
-                              result == -1 ? "SHA-256 verification failed" :
+                              result == -1 ? "Download does not match its SHA-256" :
+                              result == -3 ? conflict :
                               "Incomplete archive or staging error";
         set_status(message);
         queue_toast(message);

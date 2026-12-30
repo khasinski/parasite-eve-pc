@@ -13,7 +13,8 @@ void pe_plugin_updater_register_menu(int *allow_native);
 void pe_plugin_updater_shutdown(void);
 
 /* Verify a release archive against SHA256SUMS and stage it, leaving the current install intact.
- * Returns -1 for invalid metadata or verification failure and -2 for staging failure. */
+ * Returns -1 for invalid metadata or verification failure, -2 for staging failure and -3 when a file of the
+ * archive is already in mods and is not this package's. */
 int pe_plugin_updater_stage(const char *zip, const char *sums, const char *archive,
                             const char *owner, const char *repo, const char *tag);
 
