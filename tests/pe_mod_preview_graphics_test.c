@@ -153,10 +153,16 @@ static int mock_gpu_present(int slot, int x, int y, int w, int h,
     s_gpu_last_th = th;
     return s_gpu_succeed;
 }
+static int s_gpu_repeat_calls = 0;
+static int mock_gpu_repeat(int slot, int x, int y, int w, int h, int linear_filter) {
+    (void)slot; (void)x; (void)y; (void)w; (void)h; (void)linear_filter;
+    ++s_gpu_repeat_calls;
+    return s_gpu_succeed;
+}
 static void mock_gpu_hide(int slot) { (void)slot; ++s_gpu_hide_calls; }
 
 static const PePreviewBackend s_mock_gpu = {
-    mock_gpu_available, mock_gpu_present, mock_gpu_hide
+    mock_gpu_available, mock_gpu_present, mock_gpu_repeat, mock_gpu_hide
 };
 
 static void test_gpu_backend_sizing_and_fallback(void) {
@@ -201,9 +207,12 @@ static void test_gpu_backend_sizing_and_fallback(void) {
     assert(s_gpu_last_tw == 512 && s_gpu_last_th == 512);
     assert(stage.gpu_shown == 1 && stage.shown == 0);
 
-    /* Stationary paused frame skips GPU upload too */
+    /* A stationary paused frame skips the render and upload, but still puts the picture into
+     * its frame: the game's two buffers would otherwise show it every other frame, or never. */
     pe_stage_draw(&stage);
-    assert(s_gpu_present_calls == 1 && stage.cache_hits == 1u);
+    assert(s_gpu_present_calls == 1 && stage.cache_hits == 1u && s_gpu_repeat_calls == 1);
+    pe_stage_draw(&stage);
+    assert(s_gpu_present_calls == 1 && stage.cache_hits == 2u && s_gpu_repeat_calls == 2);
 
     /* Simulated GPU allocation failure falls back cleanly to 1x CPU presenter */
     s_gpu_succeed = 0;
