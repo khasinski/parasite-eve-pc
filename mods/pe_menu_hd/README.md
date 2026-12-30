@@ -1,0 +1,89 @@
+# HD Menu Atlas
+
+Replaces the menu/system texture page (`PE.IMG` entry 9, texture page `0x07` at VRAM
+`448,0`, CLUT rows `34` and `227–253`) with a 4× HD reconstruction of every glyph
+in the resident glyph table: item icons, menu words, menu icons, numbers/marks,
+Game Over, and the 32×32 8bpp Aya portrait overlay (glyph `0x47`, tpage `0x87`).
+
+## Requirements
+
+- A mod-enabled build with the PsyZ full-coverage page-HD renderer changes
+  (page HD alpha preservation, `hdUV.z = 8` mode, page-HD sprite path).
+- `internal_resolution >= 2` (4× recommended).
+- Generated page images:
+  - `menu_page_hd_clean.png` (1024×1024 premultiplied-alpha RGBA material)
+  - `menu_page_ref.png` (1024×1024 opaque native-colour reference)
+
+The images are derived from the game's own menu artwork and are not committed to the
+repository. Generate them locally from your own USA disc with:
+
+```sh
+python3 extracted_assets/menu_atlas_from_disc/extract_menu_atlas.py
+python3 extracted_assets/menu_atlas_from_disc/menu_hd/make_menu_atlas.py
+```
+
+## Install
+
+Place the two page images in either location:
+
+- `<executable folder>/mods/pe_menu_hd/`
+- `<preferences>/mods/pe_menu_hd/`
+
+or set `PE_MENU_HD_PAGE_DIR` to a folder containing them. The mod also looks in the
+private build tree path `extracted_assets/menu_atlas_from_disc/menu_hd/menu_page/`.
+
+Then start the game:
+
+1. Press **F1 → Manage mods → All mods** and enable **HD Menu Atlas**.
+2. Restart the game.
+3. Toggle it later under **F1 → HD Menu Atlas → HD Menu Atlas**.
+
+Expected log lines:
+
+```text
+pe_menu_hd: loaded 4x HD menu page (1024x1024)
+pe_menu_hd: HD menu atlas active: tpage 0007, CLUT rows 34-253
+```
+
+## Atlas layout
+
+- Native source: `PE.IMG` entry 9 raw image at VRAM `(448, 0)`, 64×254 halfwords:
+  256×254 4bpp pixels (128 bytes/row), plus the 32×32 8bpp portrait sharing the
+  VRAM bytes in texel rectangle `(0,152)–(32,184)`.
+- HD material: 1024×1024, 4× native texel coordinates, premultiplied alpha.
+- Exact vector trace (v4): every glyph's native palette-index bitmap from PE.IMG
+  entry 9 is traced 1:1 into smooth cubic Bézier vector contours with Potrace,
+  one colour layer per exact CLUT RGB value from the glyph-table CLUT words (VRAM
+  rows 34 and 227–253; row-227 64-colour palette for the 8bpp portrait). No font
+  or shape substitutions: the original pixel-font letterforms, gradient ribbons,
+  Game Over swash, icons and Aya portrait are preserved with crisp antialiased
+  vector edges.
+- Detail/sharpness pass (v5): the v4 SVG render is passed through local
+  Real-ESRGAN x4plus-anime (ncnn Vulkan) to turn the traced pictograms into clean
+  shaded illustrations (guns gain trigger/slide/barrel shading; the portrait gains
+  detailed hair/face rendering; icons and lettering gain crisp highlights) while
+  preserving the exact layout and silhouettes. The default page is 1024×1024 (4×);
+  optional 8× files are generated for `internal_resolution 8`:
+  `menu_page_hd_clean_8x.png` + `menu_page_ref_8x.png` (rename to the main
+  filenames or point `PE_MENU_HD_PAGE_DIR` at a folder holding them).
+- The generator also writes the editable vector source
+  `menu_page/menu_page_hd_clean.svg` (1024×1024 viewBox), which can be imported
+  into Inkscape or Blender. The mod accepts either 1024×1024 or 2048×2048 pages.
+- No page windows: texel `(u,v)` maps directly to HD pixel `(u*4,v*4)`, so the
+  same single image serves all 92 glyph CLUTs and the portrait.
+- Transparency follows PS1 non-blended sprites: palette word `0x0000` is see-through,
+  any non-zero palette entry is opaque (item icons with an opaque backdrop and Aya's
+  portrait keep their backgrounds).
+- CLUT rows 34 and 227–253 are embedded in the page and are never drawn as texture.
+
+## Compatibility
+
+- When both **HD HUD** and **HD Menu Atlas** are enabled, the renderer keeps one HD
+  page at a time: battles belong to `pe_hud_hd`, field/menus to `pe_menu_hd`.
+- Language packs still replace menu/dialogue text through `pe_lang`; this atlas only
+  redraws the baked menu glyphs, icons and portrait.
+- Built from the USA disc layout; Japanese discs are untested.
+
+## Credits
+
+- Parasite Eve and its original menu artwork belong to Square Enix.
