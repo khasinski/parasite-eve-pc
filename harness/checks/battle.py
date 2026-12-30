@@ -4,7 +4,7 @@ from __future__ import annotations
 from pedebug import flows
 from pedebug.runner import check
 
-from ._common import FAST_BATTLES, walk_into_battle
+from ._common import ALL_MODS, FAST_BATTLES, through_dialogue, walk_into_battle
 
 
 @check("battle-win", tags=("diag", "battle"), needs=("card:C",), timeout_s=480)
@@ -54,3 +54,29 @@ def battle_loss(ctx):
     ctx.fact("downs", len([e for e in s.events.since(mark) if e["event"] == "player_down"]))
     ctx.fact("left from map", left.get("from_map"))
     s.events.wait("title", since=mark, timeout=15000, step=120)
+
+
+@check("quicksave-battle", tags=("battle", "saves"), needs=("mod:pe_quicksave",), timeout_s=480)
+def quicksave_battle(ctx):
+    """Eve on the opera stage: her room is past the fight once it starts, so a quick save there is
+    refused and leaves no file; before the fight it is made."""
+    s = ctx.session(ini=ALL_MODS)
+    flows.new_game(s)
+    through_dialogue(s)
+    slot = s.dir / "quicksave_0.pec"
+    s.command("mod-action Quick save/Save")
+    s.advance(60)
+    ctx.require(slot.exists(), "a quick save outside battle is written")
+    slot.unlink()
+    s.command("warp 5 18")                                  # the opera stage
+    for _ in range(200):                                    # read on through her lines
+        if s.events.find("battle_started", since=0):
+            break
+        s.press("cross", hold=4, after=26)
+    ctx.require(s.events.find("battle_started", since=0), "Eve's fight starts")
+    s.advance(200)
+    s.command("mod-action Quick save/Save")
+    s.advance(60)
+    ctx.expect(not slot.exists(), "no quick save is written in the battle")
+    ctx.expect(any("not during a battle" in line for line in s.mods_log()), "the refusal is shown")
+    ctx.expect(s.battle()["active"], "the battle goes on")

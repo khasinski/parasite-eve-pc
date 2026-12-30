@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Saving works again with stacked items when the save folder is on a drive without hard links, such as exFAT or FAT.
+- Quick save is refused during a battle. Loading such a save could skip a story fight, as with Eve on the opera stage.
+
 ## 0.18.1-beta
 
 - Fixed Wayne's storage: weapons, armor and items can be moved in and out again. In 0.18 every transfer was refused.

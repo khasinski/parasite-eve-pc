@@ -936,6 +936,15 @@ if(BUILD_TESTING)
     add_test(NAME mod-file-io COMMAND test-file-io)
     set_tests_properties(mod-file-io PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/file-io")
+    if(NOT WIN32)
+        add_executable(test-file-io-no-links ${PROJECT_SOURCE_DIR}/tests/file_io.c)
+        target_compile_options(test-file-io-no-links PRIVATE -UNDEBUG)
+        target_compile_definitions(test-file-io-no-links PRIVATE TEST_NO_HARD_LINKS)
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/file-io-no-links")
+        add_test(NAME mod-file-io-no-links COMMAND test-file-io-no-links)
+        set_tests_properties(mod-file-io-no-links PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/file-io-no-links")
+    endif()
     add_executable(test-skin-write ${PROJECT_SOURCE_DIR}/tests/skin_write.c
         ${PROJECT_SOURCE_DIR}/tests/skin_write_header.c)
     if(MSVC)
