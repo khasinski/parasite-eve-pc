@@ -49,8 +49,8 @@ void Draw_AllocColorQuad(int width, int height) {
     /* Four original commands must fit before any state or list is changed. */
     size_t required = 2 * sizeof(RenderGouraudQuad) + sizeof(RenderColorTilePacket) + sizeof(RenderDrawModePacket);
     uintptr_t begin = (uintptr_t)g_DrawPacketArenaBase, cursor = (uintptr_t)g_DrawPacketCursor;
-    if (!begin || !g_DrawOrderingTableEntry || cursor < begin || cursor % _Alignof(RenderGouraudQuad) || cursor - begin >= 0x4000 ||
-        required >= 0x4000 - (cursor - begin)) {
+    if (!begin || !g_DrawOrderingTableEntry || cursor < begin || cursor % _Alignof(RenderGouraudQuad) || cursor - begin >= DRAW_PACKET_ARENA_BYTES ||
+        required >= DRAW_PACKET_ARENA_BYTES - (cursor - begin)) {
         Inv_BoundsCheckAssertStub(1);
         return;
     }
@@ -58,7 +58,7 @@ void Draw_AllocColorQuad(int width, int height) {
     shadeOffset = Battle_GetStateFlag1() == 0 ? 7 : 0;
     old = g_DrawPacketCursor;
     next = old + sizeof(RenderGouraudQuad);
-    if (next < g_DrawPacketArenaBase + 0x4000) {
+    if (next < g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES) {
         g_DrawPacketCursor = next;
         first = (RenderGouraudQuad *)old;
     } else {
@@ -122,7 +122,7 @@ void Draw_AllocColorQuad(int width, int height) {
 
     second = 0;
     next = old + sizeof(RenderGouraudQuad);
-    if (next < g_DrawPacketArenaBase + 0x4000) {
+    if (next < g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES) {
         g_DrawPacketCursor = next;
         second = (RenderGouraudQuad *)old;
     } else {
@@ -172,7 +172,7 @@ void Draw_AllocColorQuad(int width, int height) {
 
     tile = 0;
     next = old + sizeof(RenderColorTilePacket);
-    if (next < g_DrawPacketArenaBase + 0x4000) {
+    if (next < g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES) {
         g_DrawPacketCursor = next;
         tile = (RenderColorTilePacket *)old;
     } else {
@@ -203,7 +203,7 @@ void Draw_AllocColorQuad(int width, int height) {
 
     drawMode = 0;
     next = old + sizeof(RenderDrawModePacket);
-    if (next < g_DrawPacketArenaBase + 0x4000) {
+    if (next < g_DrawPacketArenaBase + DRAW_PACKET_ARENA_BYTES) {
         g_DrawPacketCursor = next;
         drawMode = (RenderDrawModePacket *)old;
     } else {

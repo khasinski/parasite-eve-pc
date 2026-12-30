@@ -4774,6 +4774,33 @@ static void Host_CharacterPackAction(int choose){
 #define STATE_FLAG_IMAGE_BUSY 0x00100000U
 #define STATE_FLAG_READY 0x00000100U
 
+/* The main loop cannot go on (usually the disc image could not be read). This is
+ * no crash, so there is no crash report: the reason goes to the log, and
+ * Host_TellStop shows it once the game is shut down. */
+static char host_stop_reason[160];
+static void Host_StopGame(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vsnprintf(host_stop_reason, sizeof(host_stop_reason), format, args);
+    va_end(args);
+    fprintf(stderr, "%s\n", host_stop_reason);
+}
+
+#ifndef PE_PS5_GPU_NATIVE
+static void Host_TellStop(int interactive) {
+    char log[4096] = "", message[5200];
+    if (!host_stop_reason[0] || !interactive) return;
+    int kept = CrashReport_KeepLog(log, sizeof(log));
+    snprintf(message, sizeof(message),
+             "Sorry, the game had to close: it could not load what comes next.\n\n"
+             "Error: %s\n\n"
+             "The usual reason is a disc image that is incomplete or can no longer be read. "
+             "Copy both disc images to this computer's own drive again, then continue from your last save.%s%s",
+             host_stop_reason, kept ? "\n\nIf it happens again, please send us this file on Discord:\n" : "", log);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Parasite Eve", message, NULL);
+}
+#endif
+
 #ifndef PE_HOST_SETTINGS_TEST
 /* Appends to a crash report section; text past its end is dropped. */
 static void Host_CrashAppend(char *out, size_t size, size_t *used, const char *format, ...) {
@@ -4783,6 +4810,15 @@ static void Host_CrashAppend(char *out, size_t size, size_t *used, const char *f
     const int n = vsnprintf(out + *used, size - *used, format, args);
     va_end(args);
     if (n > 0) *used += (size_t)n < size - *used ? (size_t)n : size - *used - 1;
+}
+
+/* The staff roll played in silence: say why, without stopping the game before its Clear Data save. */
+static void Host_CreditsMusicLost(void) {
+    fprintf(stderr, "Credits music could not be read from Disc 2 (XASTREAM/CREDITS.XA)\n");
+    CrashReport_KeepLog(NULL, 0);
+#if defined(PE_MODS) && !defined(PE_PS5)
+    pe_toast("The credits music could not be read. Your Disc 2 image may be incomplete.");
+#endif
 }
 
 /* File name only: reports are shared, and folders can hold the user's name. */
@@ -6038,7 +6074,7 @@ images_ready:;
 
         int image_status = Asset_OpenPeImage();
         if (image_status != 0) {
-            fprintf(stderr, "Game image mount failed: %d\n", image_status);
+            Host_StopGame("Game image mount failed: %d", image_status);
             goto shutdown;
         }
 
@@ -6046,7 +6082,7 @@ images_ready:;
         Boot_InitSubsystems();
         int startup_status = Scene_LoadSceneData();
         if (startup_status < 0) {
-            fprintf(stderr, "Scene startup failed: %d\n", startup_status);
+            Host_StopGame("Scene startup failed: %d", startup_status);
             goto shutdown;
         }
 
@@ -6056,7 +6092,9 @@ images_ready:;
             if (g_GameState.flags & STATE_FLAG_IMAGE_BUSY) {
                 int display_status = Render_InitDisplayLists(mode);
                 if (display_status < 0) {
-                    fprintf(stderr, "Game image selection failed: %d\n", display_status);
+                    /* No image: the player was asked for the disc and chose to quit. */
+                    if (!g_CdImageVolumes[mode - 1]) fprintf(stderr, "Disc %d was not selected\n", mode);
+                    else Host_StopGame("Game image selection failed: %d", display_status);
                     goto shutdown;
                 }
                 g_GameState.flags &= ~STATE_FLAG_IMAGE_BUSY;
@@ -6070,11 +6108,11 @@ images_ready:;
             case 0xA8000048: {
                 int overlay_status = Boot_LoadOverlayTables();
                 if (overlay_status < 0) {
-                    fprintf(stderr, "Boot assets failed: %d\n", overlay_status);
+                    Host_StopGame("Boot assets failed: %d", overlay_status);
                     goto shutdown;
                 }
                 if (FxCommon_RunFrameLoop() < 0) {
-                    fprintf(stderr, "Effect scene startup failed\n");
+                    Host_StopGame("Effect scene startup failed");
                     goto shutdown;
                 }
                 g_GameState.flags |= 1;
@@ -6087,20 +6125,21 @@ images_ready:;
                     break;
                 }
                 if (CdRom_LoadBootAudio() < 0) {
-                    fprintf(stderr, "Boot display assets failed\n");
+                    Host_StopGame("Boot display assets failed");
                     goto shutdown;
                 }
                 if (BootDisplay_RunDisplay() < 0) {
-                    fprintf(stderr, "Boot display failed\n");
+                    Host_StopGame("Boot display failed");
                     goto shutdown;
                 }
+                if (g_BootDisplayMusicLost) Host_CreditsMusicLost();
                 g_SceneDispatchToken = 0xA80830C8;
                 g_GameState.flags |= 1;
                 break;
             case 0xA9400048: {
                 int title_status = CdRom_LoadInitialImage();
                 if (title_status < 0) {
-                    fprintf(stderr, "Title assets failed: %d\n", title_status);
+                    Host_StopGame("Title assets failed: %d", title_status);
                     goto shutdown;
                 }
                 int title_choice = MenuCard_RunListScreen();
@@ -6113,7 +6152,7 @@ images_ready:;
             default: {
                 int frame_status = Boot_RunFrame();
                 if (frame_status < 0) {
-                    fprintf(stderr, "Scene frame startup failed: %d\n", frame_status);
+                    Host_StopGame("Scene frame startup failed: %d", frame_status);
                     goto shutdown;
                 }
                 break;
@@ -6170,6 +6209,7 @@ shutdown:
     free(g_BootHostPadEvents);
     g_BootHostPadEvents = NULL;
     g_BootHostPadEventCount = 0;
+    Host_TellStop(interactive);
     return result;
 #endif
 }

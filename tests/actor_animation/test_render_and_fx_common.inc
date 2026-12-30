@@ -478,7 +478,7 @@ void Draw_AllocPrimRectFull(s32 x,s32 y,s32 width,s32 height);
 void Draw_AllocPrimRect(void);
 static int original_menu_draw_areas(void)
 {
-    static _Alignas(16) u8 arena[0x4000+32];
+    static _Alignas(16) u8 arena[DRAW_PACKET_ARENA_BYTES+32];
     u8 *saved_cursor=g_DrawPacketCursor,*saved_arena=g_DrawPacketArenaBase;
     u32 *saved_ordering=g_DrawOrderingTableEntry;
     int saved_slot=g_DrawBufferIndex,valid=1;
@@ -508,10 +508,10 @@ static int original_menu_draw_areas(void)
         uintptr_t head=(uintptr_t)(arena+2*sizeof(GpuCmdPacket));
         if(ordering.address!=head || ordering.length!=0x1234 ||
            g_DrawPacketCursor!=arena+3*sizeof(GpuCmdPacket)) valid=0;
-        g_DrawPacketCursor=arena+0x4000-sizeof(GpuCmdPacket);
+        g_DrawPacketCursor=arena+DRAW_PACKET_ARENA_BYTES-sizeof(GpuCmdPacket);
         Draw_AllocPrimRectFull(1,2,3,4);Draw_AllocPrimRect();Draw_AllocPrimWithMask(&node);
         if(ordering.address!=head || ordering.length!=0x1234 ||
-           g_DrawPacketCursor!=arena+0x4000-sizeof(GpuCmdPacket)) valid=0;
+           g_DrawPacketCursor!=arena+DRAW_PACKET_ARENA_BYTES-sizeof(GpuCmdPacket)) valid=0;
         for(size_t i=3*sizeof(GpuCmdPacket);i<sizeof(arena);++i) if(arena[i]!=0xA5) valid=0;
     }
     g_DrawPacketCursor=saved_cursor;g_DrawPacketArenaBase=saved_arena;
@@ -530,7 +530,7 @@ static int original_digit_packets(void)
         {UINT64_C(0xdc84dc2c95ba4c69),UINT64_C(0x338cd32cbc4986f1)}};
     const int positions[3][2]={{23,45},{-17,-9},{65533,65534}};
     const int digits[]={-1,-10,0,1,9,10,79,INT_MAX};
-    static _Alignas(16) u8 arena[0x4000+16];
+    static _Alignas(16) u8 arena[DRAW_PACKET_ARENA_BYTES+16];
     u8 *cursor=g_DrawPacketCursor,*base=g_DrawPacketArenaBase;
     u32 *entry=g_DrawOrderingTableEntry;
     int x=g_TextCursorX,y=g_TextCursorY,dim=g_DrawTextDimmed;
@@ -558,10 +558,10 @@ static int original_digit_packets(void)
         }
         if(hash!=hashes[font][dark]) valid=0;
         for(size_t i=24*sizeof(RenderTexturedQuad);i<sizeof(arena);++i) if(arena[i]!=0xA5) valid=0;
-        g_DrawPacketCursor=arena+0x4000-sizeof(RenderTexturedQuad);
+        g_DrawPacketCursor=arena+DRAW_PACKET_ARENA_BYTES-sizeof(RenderTexturedQuad);
         Draw_EmitDigitSprite(7);
         if(ordering.address!=previous || ordering.length!=0x9876 ||
-           g_DrawPacketCursor!=arena+0x4000-sizeof(RenderTexturedQuad)) valid=0;
+           g_DrawPacketCursor!=arena+DRAW_PACKET_ARENA_BYTES-sizeof(RenderTexturedQuad)) valid=0;
     }
     g_DrawPacketCursor=cursor;g_DrawPacketArenaBase=base;g_DrawOrderingTableEntry=entry;
     g_TextCursorX=x;g_TextCursorY=y;g_DrawTextDimmed=dim;g_DrawPrimColor=color;g_DrawColorShaded=shaded;
@@ -572,7 +572,7 @@ static int original_digit_packets(void)
 
 static int original_color_quad_packets(void)
 {
-    static _Alignas(16) u8 arena[0x4000+32];
+    static _Alignas(16) u8 arena[DRAW_PACKET_ARENA_BYTES+32];
     u8 *cursor=g_DrawPacketCursor,*base=g_DrawPacketArenaBase;u32 *entry=g_DrawOrderingTableEntry;
     u32 flags=g_GameStateFlags,color=g_DrawPrimColor,shaded=g_DrawColorShaded;int dim=g_DrawTextDimmed;
     const int widths[]={-32768,-1,0,1,7,28,55,56,57,1000,32767};
@@ -602,7 +602,7 @@ static int original_color_quad_packets(void)
     }
     for(unsigned remaining=0;remaining<=bytes+8;remaining+=8) {
         memset(arena,0xA5,sizeof(arena));RenderNativeTag ordering={0xFFFFFF,0xAB};
-        u8 *start=arena+0x4000-remaining;
+        u8 *start=arena+DRAW_PACKET_ARENA_BYTES-remaining;
         g_DrawPacketArenaBase=arena;g_DrawPacketCursor=start;g_DrawOrderingTableEntry=(u32 *)&ordering;
         g_DrawPrimColor=0x123456;g_DrawColorShaded=0x654321;g_DrawTextDimmed=1;
         Draw_AllocColorQuad(28,56);

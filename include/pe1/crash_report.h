@@ -22,4 +22,9 @@ void CrashReport_SetMods(void (*describe)(char *out, size_t size, int on_game_th
  * runs during reporting and must only read previously published state. */
 void CrashReport_SetSaveData(void (*describe)(char *out, size_t size));
 
+/* Something went wrong without a crash: the log of this run is kept at exit as
+ * logs/error-<date>.txt instead of being deleted. path (optional) gets the
+ * file's full path in UTF-8. Returns 0 when this run has no log. */
+int CrashReport_KeepLog(char *path, size_t size);
+
 #endif

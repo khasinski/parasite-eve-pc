@@ -173,6 +173,7 @@ set(pe_host_sources
     host/pe_mod_core.c      # hooks, services, events, files, logs (any host)
     host/pe_mod_host.c      # PE1 backend: which mods run, saves around hooks
     host/pe_imported_saves.c   # imported games' saves on PE's cards: providers and the card dialog's imported mode
+    host/pe_main_menu_rows.c   # main_menu_rows service: extra rows left out while something else is played
     host/pe_kit_pe1.c       # pe1.* services: the game's own functions, for mods built outside the repository
     host/pe_kit_host.c      # pe.* services: PE's own helpers (drawing, models, saves' sections, menus), likewise
     host/pe_hd_pictures.c   # HD versions of a mod's flat pictures on the GPU (pe.hd)
@@ -936,6 +937,15 @@ if(BUILD_TESTING)
     add_test(NAME mod-file-io COMMAND test-file-io)
     set_tests_properties(mod-file-io PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/file-io")
+    if(NOT WIN32)
+        add_executable(test-file-io-no-links ${PROJECT_SOURCE_DIR}/tests/file_io.c)
+        target_compile_options(test-file-io-no-links PRIVATE -UNDEBUG)
+        target_compile_definitions(test-file-io-no-links PRIVATE TEST_NO_HARD_LINKS)
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/file-io-no-links")
+        add_test(NAME mod-file-io-no-links COMMAND test-file-io-no-links)
+        set_tests_properties(mod-file-io-no-links PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/file-io-no-links")
+    endif()
     add_executable(test-skin-write ${PROJECT_SOURCE_DIR}/tests/skin_write.c
         ${PROJECT_SOURCE_DIR}/tests/skin_write_header.c)
     if(MSVC)
@@ -1177,6 +1187,7 @@ if(BUILD_TESTING AND "pe_economy" IN_LIST PE_MOD_LIST)
     pe_feature_test(armor-effect-display ${PROJECT_SOURCE_DIR}/tests/pe_mod_armor_effect_display_test.c pe_catalog/pe_armor_effect_display.c)
     pe_feature_test(catalog-rules ${PROJECT_SOURCE_DIR}/tests/pe_mod_catalog_rules_test.c pe_catalog/pe_catalog.c pe_catalog/pe_dismantle.c host/pe_legacy_guard.c host/pe_game_facts.c)
     pe_feature_test(catalog-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_catalog_menu_test.c)
+    pe_feature_test(main-menu-rows ${PROJECT_SOURCE_DIR}/tests/pe_mod_main_menu_rows_test.c)
     pe_feature_test(catalog-wallet ${PROJECT_SOURCE_DIR}/tests/pe_mod_catalog_wallet_test.c pe_catalog/pe_catalog_wallet.c)
     pe_feature_test(requisition ${PROJECT_SOURCE_DIR}/tests/pe_mod_requisition_test.c pe_shops/pe_requisition.c host/pe_save.c pe_shops/pe_requisition_menu.c)
     pe_feature_test(smoke ${PROJECT_SOURCE_DIR}/tests/pe_mod_smoke_test.c pe_economy/pe_smoke.c)

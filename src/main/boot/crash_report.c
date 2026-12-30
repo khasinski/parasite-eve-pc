@@ -206,8 +206,11 @@ static void Crash_Drain(DWORD timeout_ms) {
     }
 }
 
+static wchar_t crash_kept_log[MAX_PATH]; /* CrashReport_KeepLog: where the log goes at exit */
+
 /* A normal quit leaves no file behind: the log is only kept inside a crash
- * report. (A crash after this still gets the last 256 KB in its report.) */
+ * report, or by CrashReport_KeepLog. (A crash after this still gets the last
+ * 256 KB in its report.) */
 static void Crash_Finish(void) {
     wchar_t path[MAX_PATH];
 
@@ -219,7 +222,11 @@ static void Crash_Finish(void) {
         CloseHandle(crash.log);
         crash.log = INVALID_HANDLE_VALUE;
         Crash_Path(path, L"parasite-eve-log", L".txt");
-        DeleteFileW(path);
+        if (crash_kept_log[0]) {
+            MoveFileExW(path, crash_kept_log, MOVEFILE_REPLACE_EXISTING);
+        } else {
+            DeleteFileW(path);
+        }
     }
     LeaveCriticalSection(&crash.lock);
     if(!crash.crashing && crash_emergency!=INVALID_HANDLE_VALUE) {
@@ -1283,6 +1290,25 @@ void CrashReport_SetSaveData(void (*describe)(char *out, size_t size)) {
     crash.describe_save = describe;
 }
 
+int CrashReport_KeepLog(char *path, size_t size) {
+    if (crash.log == INVALID_HANDLE_VALUE) {
+        return 0;
+    }
+    if (!crash_kept_log[0]) {
+        wchar_t name[64];
+        SYSTEMTIME now;
+        GetLocalTime(&now);
+        _snwprintf(name, 64, L"error-%04u-%02u-%02u_%02u-%02u-%02u",
+                   now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+        name[63] = 0;
+        Crash_Path(crash_kept_log, name, L".txt");
+    }
+    if (path && size && !WideCharToMultiByte(CP_UTF8, 0, crash_kept_log, -1, path, (int)size, NULL, NULL)) {
+        path[0] = 0;
+    }
+    return 1;
+}
+
 #elif !(defined(__linux__) || defined(__APPLE__)) || defined(__EMSCRIPTEN__)
 
 /* Linux and macOS: crash_report_posix.c. */
@@ -1297,6 +1323,12 @@ void CrashReport_SetMods(void (*describe)(char *out, size_t size, int on_game_th
 
 void CrashReport_SetSaveData(void (*describe)(char *out, size_t size)) {
     (void)describe;
+}
+
+int CrashReport_KeepLog(char *path, size_t size) {
+    (void)path;
+    (void)size;
+    return 0;
 }
 
 #endif

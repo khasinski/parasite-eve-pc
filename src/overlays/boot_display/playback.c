@@ -14,6 +14,14 @@ static PeDisc *playbackImage;
 static int playbackEnded, playbackError;
 s32 g_BootDisplayPlaybackActive;
 s32 g_BootDisplayPlaybackEnded, g_BootDisplayReportedPos;
+s32 g_BootDisplayMusicLost;
+
+/* The staff roll does not need its music: it goes on in silence, and ends once
+ * the text is through, as after the last sector. */
+void BootDisplay_LoseMusic(void) {
+    g_BootDisplayMusicLost=1;
+    g_BootDisplayPlaybackEnded=1;
+}
 
 /* Caller holds audio: detaching waits for an in-flight sample read and prevents
  * any later one from touching the old image/buffer, even when CdStop fails. */
@@ -98,7 +106,7 @@ void BootDisplay_CheckPlaybackTime(void) {
     int mute=0,query=0;
     Psyz_AudioLock();
     if(g_BootDisplayPlaybackActive){
-        if(playbackError || playbackImage!=g_CdImage){g_BootDisplayState=g_BootDisplayDone=-1;g_BootDisplayPlaybackEnded=1;}
+        if(playbackError || playbackImage!=g_CdImage)BootDisplay_LoseMusic();
         else if(playbackEnded || g_BootDisplayPlaybackCurrentPos>=g_BootDisplayPlaybackEndPos){
             mute=1;g_BootDisplayPlaybackEnded=1;
         }else query=1;
@@ -111,7 +119,7 @@ void BootDisplay_CheckPlaybackTime(void) {
         Psyz_AudioLock();
         if(g_BootDisplayPlaybackActive){
             if(ok)BootDisplay_RecordReadPosition(2,position);
-            else{g_BootDisplayState=g_BootDisplayDone=-1;g_BootDisplayPlaybackEnded=1;}
+            else BootDisplay_LoseMusic();
         }
         Psyz_AudioUnlock();
     }

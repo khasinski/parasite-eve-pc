@@ -2618,7 +2618,7 @@
     },
     {
       "path": "include/pe1/boot_display.h",
-      "sha256": "452506a946e347f961a81a7208bd0dce5823e357f350d44fb68cf18889a4c599"
+      "sha256": "3b0bb7ee575acd74106aa3c7847a4630dfa76febf486f1476a2fa139295f9be7"
     },
     {
       "path": "include/pe1/boot_services.h",
@@ -2646,7 +2646,7 @@
     },
     {
       "path": "include/pe1/crash_report.h",
-      "sha256": "06384a966b01588b1887a387658e85b2da3daa63847ace51cbb15d9fc93d28af"
+      "sha256": "3934bcba07e50a6bdf0b7e9093dd6f994c6247a6d421a2a961dd274d78a7e64e"
     },
     {
       "path": "include/pe1/dialogue_alpha.h",
@@ -2674,7 +2674,7 @@
     },
     {
       "path": "include/pe1/draw_wipe_rect.h",
-      "sha256": "ab021bd2bfae2761525ce55275dd55bd663245f89b68fa4091e8d549994279b4"
+      "sha256": "87d2df02c80966ef6c918594995e6dcf4076bf27dc9f690330daa6caf1a49d69"
     },
     {
       "path": "include/pe1/entity_allocation.h",
@@ -3314,7 +3314,7 @@
     },
     {
       "path": "include/pe1/render_packets.h",
-      "sha256": "d339e56881192b51efe46273af949aa345dc7d562759627196414cfe4da5ef02"
+      "sha256": "90ae4675b2eafae6258aeccd888c98c131a13662d2d03ed1d435ddc45b515f6b"
     },
     {
       "path": "include/pe1/render_prim.h",
@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "b5b4e39a030d4e02167d82dccd01feee0932d92923e920b64169bcdc30c825f3"
+      "sha256": "40c7c4f2a493fa0d0be18a7935e9fbe3ee26fc6e03fda6dafce7707d9065307d"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4074,11 +4074,11 @@
     },
     {
       "path": "mods/host/pe_main_menu.c",
-      "sha256": "72ecb2e0859810f8da9993df1bc6777f978596ba43682e97b2280d38129d9c9b"
+      "sha256": "e5afcf19dd39382a5997cca6d338738b943b35a79cdcf10ceabc23ae6f3a718e"
     },
     {
       "path": "mods/host/pe_main_menu.h",
-      "sha256": "9fc3b45f75c59e57648e743a5ca09a9dde1cde44011545ebf417b7891cdb9dec"
+      "sha256": "cc690139482d17a247681a0e8c3a217290349d4a990bb20fd45954867a105f52"
     },
     {
       "path": "mods/host/pe_mod_core.c",
@@ -4090,7 +4090,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "bbc000b21a949e33492ba9d1ccce523b54c3e86eda6ef2ac58da002b9fc646a3"
+      "sha256": "e504f5429ec443f49728292e21d51ee34646f2eb6abae97478f57be1da56a053"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4534,7 +4534,7 @@
     },
     {
       "path": "mods/pe_quicksave/pe_quicksave.c",
-      "sha256": "1bd6d41e4b3f1e2fa20cc1f808c320c00d89eaa0d9673f7df1660207aef62b4e"
+      "sha256": "98546d613d49fbf2418fec594f6ac507d853dc555b07214a412e39db044c2acd"
     },
     {
       "path": "mods/pe_rebalance/pe_atb_items.c",
@@ -4934,7 +4934,7 @@
     },
     {
       "path": "mods/pe_qol/pe_quick_send.c",
-      "sha256": "dfb61038d91c3a03dca1ed4bf1d9d8065b33218a56ff3a02ed240a91a489d7b6"
+      "sha256": "0d934504fbb27d2685ce4f088db1f6927084ecb546fb5483320e7ed6ddec5446"
     },
     {
       "path": "CMakeLists.txt",
@@ -5166,7 +5166,7 @@
     },
     {
       "path": "docs/MODS.md",
-      "sha256": "cb68c53a8033fb55d9f33851f007dc6332a30b389ec90d3286b6f0660f11bc7d"
+      "sha256": "70351eb19c19e8d3ab540afc8a38d7450a94f33dc0b9ed5b2e372a0285ea1f7c"
     },
     {
       "path": "mods/README.md",
@@ -5598,7 +5598,7 @@
     },
     {
       "path": "include/pe1/host_file_io.h",
-      "sha256": "d89515b848cfd528c94b849b5a1414f845cb8d09cb82c5b036223bd9ac33f2eb"
+      "sha256": "8a327cce1c029c5a2aa1e35769f8fab6221a0641a447cd4d7f1377be23d570d1"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_transaction.h",

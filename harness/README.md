@@ -142,6 +142,7 @@ Helicopter) play through into the next one's first room.
 | `bp-challenges-state` | the opt-in mods' live state (needs them built) |
 | `battle-win` | a real encounter: battle-state, attacking, battle_ended with HP left, control back |
 | `battle-loss` | 1 HP: player_down, the game over back to the title (battle_ended left, to_title, title) |
+| `quicksave-battle` | a quick save is refused in the Eve fight on the opera stage, and written outside battle |
 | `phone-save-call` | a phone save to slot B and a call: save_committed, the card written, the call's pages, heard calls |
 | `wayne-menu` | Wayne's menu: the economy's extra rows, the cursor through ui-state, Cancel's row |
 | `reset-new-game` | soft reset to the title, then New Game: a fresh Aya, no Junk |
