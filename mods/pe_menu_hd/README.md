@@ -83,15 +83,18 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **81 / 155 glyphs locked**, **74 pending**, across 1 locked
-main group (11 glyphs) and 17 locked subgroups (70 glyphs).
+Current lock status: **82 / 155 glyphs locked**, **73 pending**, across 1 locked
+main group (11 glyphs) and 18 locked subgroups (71 glyphs).
 
 Latest lock:
+- `03f_armor_effect_0x3a_rework` — glyph `0x3A` Less Stolen reworked with Boogu
+  Variant 2 smooth HD `STEAL` lettering and proper evenly spaced letters, retaining
+  gold/yellow + dark red palette; prohibition symbol and badge plate unchanged.
+  `03_equipment_effect_badges` now has 7 pending.
 - `03e_armor_effect_0x39_rework` — glyph `0x39` Resist Darkness reworked with the
   Boogu 1 smooth HD glasses design: smooth curved glasses replacing the pixelated
   bottom half, original gold/orange + dark navy/purple palette retained;
-  prohibition symbol and badge plate unchanged. `03_equipment_effect_badges` now
-  has 8 pending.
+  prohibition symbol and badge plate unchanged.
 - `03d_armor_effect_badges_v3ai` — armor effect badges `0x37`, `0x38`, `0x3B`,
   `0x3C`, `0x3D`, `0x41` approved as V3AI unchanged.
 - `03c_gun_effect_0x30_rework` — glyph `0x30` Counterattack reworked with the
