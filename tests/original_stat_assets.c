@@ -1175,6 +1175,31 @@ int main(int argc, char **argv)
         CHECK(used!=disc_exp);
         for(int exp=0;exp<=1100000;++exp) CHECK(Aya_StatBinarySearch(exp,used)==Aya_StatBinarySearch(exp,disc_exp));
         CHECK(Aya_StatBinarySearch(995158,used)==98 && Aya_StatBinarySearch(999999,used)==98);
+        /* A save 0.18 left short of level 99, or short of a level's stat points, gets them back once (#430). */
+        {
+            const struct { unsigned exp; int level, stat, level_after, stat_after; } saves[]={
+                {990658,96,960,98,980},{995158,97,970,98,980},{1000500,97,970,98,980},   /* stopped below 99 */
+                {995158,98,970,98,980},{999999,98,970,98,980},                           /* at 99, points taken */
+                {995158,98,980,98,980},{990657,95,950,95,950},{990657,97,970,97,970},    /* nothing wrong */
+                {995158,98,960,98,960},{995158,95,950,95,950},{0,0,0,0,0}};              /* not this bug */
+            AyaSaveState before=g_AyaSaveState;
+            for(unsigned n=0;n<sizeof(saves)/sizeof(saves[0]);++n) for(int pass=0;pass<2;++pass) {
+                if(!pass){
+                    g_AyaSaveState.total_exp=saves[n].exp;g_AyaSaveState.level=saves[n].level;
+                    for(int i=0;i<7;++i) g_AyaSaveState.stats.levels[i]=((int *)Aya_GetStatGrowthTable(i))[0]+saves[n].stat+(i>2?50*i:0);
+                }
+                int given=Aya_RepairLevel99();
+                CHECK(given==(pass?0:saves[n].stat_after-saves[n].stat));
+                CHECK(g_AyaSaveState.level==saves[n].level_after && g_AyaSaveState.total_exp==saves[n].exp);
+                for(int i=0;i<7;++i)
+                    CHECK(g_AyaSaveState.stats.levels[i]==((int *)Aya_GetStatGrowthTable(i))[0]+saves[n].stat_after+(i>2?50*i:0));
+            }
+            /* One stat off the pattern: an edited save, left alone. */
+            g_AyaSaveState.total_exp=995158;g_AyaSaveState.level=98;
+            for(int i=0;i<7;++i) g_AyaSaveState.stats.levels[i]=((int *)Aya_GetStatGrowthTable(i))[0]+970;
+            ++g_AyaSaveState.stats.levels[1];CHECK(!Aya_RepairLevel99());
+            g_AyaSaveState=before;
+        }
         /* Full HP under an "HP max up" armor survives the first room load after the start (#432). */
         AyaSaveState saved_aya=g_AyaSaveState;InventoryRuntime saved_inventory=g_InventoryRuntime;
         AyaBattleState saved_battle=g_AyaBattleState,*battle=NULL;void *saved_player=(void *)g_PlayerEntity;

@@ -12,7 +12,7 @@ typedef struct MemcardScreenBuffer {
     RECT overlay;
     RECT dirty;
     RenderNativeTag ordering[0x1000];
-    _Alignas(16) u8 packets[0x4000];
+    _Alignas(16) u8 packets[DRAW_PACKET_ARENA_BYTES];
     u8 overlayImage[0x14000];
     _Alignas(16) u8 presentImage[320 * 204 * 2 + 8];
 } MemcardScreenBuffer;

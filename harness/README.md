@@ -142,6 +142,7 @@ Helicopter) play through into the next one's first room.
 | `bp-challenges-state` | the opt-in mods' live state (needs them built) |
 | `battle-win` | a real encounter: battle-state, attacking, battle_ended with HP left, control back |
 | `battle-loss` | 1 HP: player_down, the game over back to the title (battle_ended left, to_title, title) |
+| `quicksave-battle` | a quick save is refused in the Eve fight on the opera stage, and written outside battle |
 | `phone-save-call` | a phone save to slot B and a call: save_committed, the card written, the call's pages, heard calls |
 | `wayne-menu` | Wayne's menu: the economy's extra rows, the cursor through ui-state, Cancel's row |
 | `reset-new-game` | soft reset to the title, then New Game: a fresh Aya, no Junk |
@@ -171,6 +172,7 @@ Helicopter) play through into the next one's first room.
 | `mods-full-bag-qol-off` | pe_qol off with one free slot: one key back, two kept, nothing lost |
 | `wayne-handin` | Discard junk with Quick hand-in off and on: same result, much faster |
 | `bestiary-anims` (tag `viewer`) | the Bestiary's full-screen viewer on the Rat: R2 through its 8 animations and round, L2 back, each looks different; browsing and the Centipede's second form start at the idle, Select on a one-form creature changes nothing; back in the box the chosen animation keeps playing |
+| `bestiary-steady` (tags `viewer`, `gpu`) | the creature's model at 2x picture detail on the real renderer: in every frame while it turns by itself, turned by hand and paused. Needs a graphics card |
 | `wardrobe-anims` (tag `viewer`) | the Wardrobe's viewer: Aya's outfit has her bundle's 16 animations (her idle, row 0x15, first), two costumes not built yet their characters' own (Chief Baker 25, Harlequin 6); R2 through all and round, each looks different, the next outfit starts at its idle |
 | `challenge-hardcore-start` | New Game with Hardcore: the run is active, locked and saved |
 | `challenge-hardcore-death` | a Hardcore game over marks the run fallen; loading its save shows "This Hardcore run has ended" and goes back to the title |

@@ -155,15 +155,8 @@ static int pe_showable_row(int remembered) {
 static int pe_list_text(int h) {
     unsigned pos = 0, glyphs = 0;
     pe_tr_ascii(s_text, sizeof s_text, pe_name(h));
-    while (s_text[pos] != G_END) {
-        const unsigned next = pos + (Pe_ExtendedGlyph(s_text + pos, NULL) ? 4u : 1u);
-        const u8 saved = s_text[next];
-        s_text[next] = G_END;
-        if (Draw_MeasureTextWidth(s_text) > s_screen.list->draw_state - 4) break;
-        s_text[next] = saved;
-        pos = next; ++glyphs;
-    }
-    s_text[pos] = G_END;
+    pe_screen_text_fit(s_text, sizeof s_text, s_screen.list->draw_state - 4);
+    for (; s_text[pos] != G_END; ++glyphs) pos += Pe_ExtendedGlyph(s_text + pos, NULL) ? 4u : 1u;
     return glyphs;
 }
 

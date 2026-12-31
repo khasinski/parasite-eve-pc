@@ -12,7 +12,7 @@
  * F10 saves to the slot, F11 loads it, F12 picks the next slot; also F1 > Quick save, which closes
  * the panel. Both run on the next frame of any scene once a game is running (a load also from the
  * title): a battle, an event, a menu or a movie is left for the saved room. Only a room change
- * already under way is waited for. */
+ * already under way is waited for. Saving is refused in a battle, which a load would skip. */
 #include <stdio.h>
 #include <string.h>
 #include <SDL3/SDL.h>
@@ -197,6 +197,13 @@ static int pe_on_frame(void *ctx, void *user) {
         return 0;
     }
     if (!ready) return 0;
+    /* The room starts again on a load, and a story fight's room is past the fight by then: its
+     * script moves the story on before the fight begins (Eve on the opera stage). */
+    if (s_pending == PE_SAVE && pe_in_battle()) {
+        pe_toast("Quick save: not during a battle");
+        s_pending = PE_NONE;
+        return 0;
+    }
     if (s_pending == PE_SAVE) pe_save(s_slot); else pe_load(s_slot, 0);
     s_pending = PE_NONE;
     return 0;
@@ -230,7 +237,7 @@ static int quicksave_init(void) {
     pe_hook_add(PE_HOOK_NEW_GAME, pe_on_new_game, NULL, PE_PRIORITY_NORMAL, MOD_ID);
 
     pe_menu_begin(PE_PAGE_QUICKSAVE);
-    pe_menu_top_page(PE_PAGE_QUICKSAVE, "Save and load at any moment, 10 slots.", 40);
+    pe_menu_top_page(PE_PAGE_QUICKSAVE, "Save outside battles, load at any moment. 10 slots.", 40);
     pe_menu_register_int(0, "Slot", "Which of the 10 slots F10 / F11 and the rows below use.",
                          &s_slot, 0, PE_SLOTS - 1, 1);
     pe_menu_register_info(0, "This slot", "Whether the slot holds a quick save.", pe_slot_info);

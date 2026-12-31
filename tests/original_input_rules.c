@@ -19,7 +19,15 @@ static void crash_test_describe(char *out,size_t size) {
     if(blocked_report)for(;;)SDL_Delay(100);
     snprintf(out,size,"Test room snapshot marker\n");
 }
+/* counts[3]: kept logs (error-<date>.txt) with what the game printed; counts[4]: logs left over. */
 static SDL_EnumerationResult crash_test_file(void *user,const char *directory,const char *name) {
+    if(!strncmp(name,"error-",6)) {
+        char kept[4096];snprintf(kept,sizeof(kept),"%s/%s",directory,name);
+        char *log=SDL_LoadFile(kept,NULL);
+        if(log && strstr(log,"Kept log marker"))++((int *)user)[3];
+        SDL_free(log);return SDL_ENUM_CONTINUE;
+    }
+    if(!strcmp(name,"parasite-eve-log.txt"))++((int *)user)[4];
     if(strncmp(name,"crash-",6) || !strstr(name,".txt") || strstr(name,".tmp"))return SDL_ENUM_CONTINUE;
     char path[4096];snprintf(path,sizeof(path),"%s/%s",directory,name);
     size_t size=0;char *data=SDL_LoadFile(path,&size);
@@ -34,7 +42,15 @@ static SDL_EnumerationResult crash_test_file(void *user,const char *directory,co
 int main(int argc,char **argv) {
     if(argc==3 && !strcmp(argv[1],"--child")) {
         blocked_report=!strcmp(argv[2],"blocked");
-        CrashReport_Install(0,crash_test_describe);
+        const int logged=!strcmp(argv[2],"kept") || !strcmp(argv[2],"logged");
+        CrashReport_Install(logged,crash_test_describe);
+        if(logged) {
+            char kept[4096]="";
+            fprintf(stderr,"Kept log marker\n");
+            if(!strcmp(argv[2],"kept"))return !(CrashReport_KeepLog(kept,sizeof(kept)) && strstr(kept,"error-"));
+            return 0;
+        }
+        if(CrashReport_KeepLog(NULL,0))return 91; /* no log without a player */
         if(!strcmp(argv[2],"normal"))return 0;
         if(!strcmp(argv[2],"stdio")) {
 #ifdef _WIN32
@@ -52,8 +68,9 @@ int main(int argc,char **argv) {
         return 90;
     }
     assert(SDL_Init(0));
-    const char *modes[]={"normal","abort","segv","stdio","blocked"};
-    for(unsigned i=0;i<5;++i) {
+    const char *modes[]={"normal","abort","segv","stdio","blocked","kept","logged"};
+    for(unsigned i=0;i<7;++i) {
+        const int crashes=i && i<5;
         char directory[4096],logs[4096];
         snprintf(directory,sizeof(directory),"%spe-crash-test-%llu-%u",SDL_GetBasePath(),(unsigned long long)SDL_GetTicksNS(),i);
         assert(SDL_CreateDirectory(directory));
@@ -73,15 +90,16 @@ int main(int argc,char **argv) {
             SDL_Delay(10);
         }
         SDL_DestroyProcess(child);
-        assert(i?code!=0:code==0);
-        int counts[3]={0};snprintf(logs,sizeof(logs),"%s/logs",directory);
+        assert(crashes?code!=0:code==0);
+        int counts[5]={0};snprintf(logs,sizeof(logs),"%s/logs",directory);
         assert(SDL_EnumerateDirectory(logs,crash_test_file,counts));
         fprintf(stderr,"Crash test %s: exit=%d files=%d full=%d emergency=%d\n",modes[i],code,counts[0],counts[1],counts[2]);
-        assert(counts[0]==(i?1:0));
-        if(i && i!=4)assert(counts[1]==1);
+        assert(counts[0]==crashes);
+        assert(counts[3]==(i==5) && !counts[4]); /* only a kept log stays after a normal exit */
+        if(crashes && i!=4)assert(counts[1]==1);
         if(i==4)assert(counts[2]==1);
     }
-    puts("Crash reporting: normal cleanup, abort, SIGSEGV, held stdio lock and blocked reporter fallback passed headlessly");
+    puts("Crash reporting: normal cleanup, abort, SIGSEGV, held stdio lock, blocked reporter fallback and kept log passed headlessly");
     return 0;
 }
 #else
@@ -616,12 +634,37 @@ static void TestOldCardMarker(void) {
 static int presents;
 static SDL_AtomicInt panel_ready;
 
+static int test_stop_boxes = -1;
 static bool TestMessageBox(SDL_MessageBoxFlags flags, const char *title, const char *message, SDL_Window *window) {
-    (void)flags;
     (void)window;
+    if (test_stop_boxes >= 0) {   /* TestStopMessage */
+        assert(flags == SDL_MESSAGEBOX_ERROR && strstr(message, "Error: Scene startup failed: -5") &&
+               strstr(message, "logs/error-test.txt"));
+        ++test_stop_boxes;
+        return true;
+    }
     fprintf(stderr, "host-settings: unexpected message box: %s: %s\n", title, message);
     assert(!"Unexpected message box in automated settings test");
     return false;
+}
+
+int CrashReport_KeepLog(char *path, size_t size) {
+    snprintf(path, size, "logs/error-test.txt");
+    return 1;
+}
+
+/* A forced stop tells the player why; a normal quit and a headless run show nothing. */
+static void TestStopMessage(void) {
+    test_stop_boxes = 0;
+    Host_TellStop(1);
+    assert(test_stop_boxes == 0);
+    Host_StopGame("Scene startup failed: %d", -5);
+    Host_TellStop(0);
+    assert(test_stop_boxes == 0);
+    Host_TellStop(1);
+    assert(test_stop_boxes == 1);
+    host_stop_reason[0] = 0;
+    test_stop_boxes = -1;
 }
 
 static bool TestRename(const char *from, const char *to) {
@@ -1198,6 +1241,7 @@ int main(int argc, char **argv) {
     assert(SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software"));
     assert(SDL_Init(SDL_INIT_VIDEO));
     Host_InitOptions(0);
+    TestStopMessage();
 #if PE_DESKTOP_MOD_DOWNLOADS
     TestHdInstaller();
 #endif
@@ -1337,6 +1381,17 @@ int main(int argc, char **argv) {
     kGraphics[intro_row].set(0);
     assert(!host_options.skip_intro && !g_BootSkipIntro);
 
+    const int focus_row = intro_row - 1;
+    assert(kGraphics[focus_row].get == GetPauseUnfocused && kGraphics[focus_row].get() == 1);
+    kGraphics[focus_row].set(0);
+    assert(host_options.pause_unfocused == 0 && Host_SaveOptions());
+    host_options.pause_unfocused = 1;
+    Host_LoadOptions(host_options.user_file);
+    assert(kGraphics[focus_row].get() == 0);
+    assert(!Host_ParseOptionValue("game", "pause_unfocused", invalid_effect));
+    kGraphics[focus_row].set(1);
+    assert(host_options.pause_unfocused == 1);
+
     assert(kGraphics[0].get == GetScale && kGraphics[0].count == 5);
     const unsigned expected_scales[5] = {1, 2, 4, 6, 8};
     for (int i = 0; i < 5; ++i) {
@@ -1393,6 +1448,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "host-settings: audio initialized; testing focus pause\n");
     assert(SetRCnt(0xf2000002, 65535, 0));
 
+    long counter_before;
     SDL_Window *focus = SDL_CreateWindow("focus fixture", 320, 240, SDL_WINDOW_HIDDEN);
     assert(focus);
     SDL_Thread *focus_thread = SDL_CreateThread(DriveFocus, "focus pause", focus);
@@ -1409,6 +1465,20 @@ int main(int argc, char **argv) {
     SDL_WaitThread(focus_thread, NULL);
     assert(Psyz_AudioIsPaused());
     Psyz_AudioUnpause();
+
+    /* Pause in background off: the loss returns at once, clock and sound run on. */
+    assert(host_options.pause_unfocused == 1);
+    host_options.pause_unfocused = 0;
+    counter_before = GetRCnt(0xf2000002);
+    assert(!Host_FocusLost(focus) && !Psyz_AudioIsPaused());
+    SDL_Delay(90);
+    assert(GetRCnt(0xf2000002) != counter_before);
+    host_options.pause_unfocused = 1;
+    focus_thread = SDL_CreateThread(DriveFocus, "focus pause setting", focus);
+    assert(focus_thread);
+    assert(Host_FocusLost(focus));
+    SDL_WaitThread(focus_thread, NULL);
+    assert(!Psyz_AudioIsPaused());
     SDL_DestroyWindow(focus);
     fprintf(stderr, "host-settings: paused audio focus pause passed; opening settings\n");
 

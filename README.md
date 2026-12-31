@@ -59,6 +59,8 @@ For smoother motion, enable **Escape → Graphics → Gameplay display → 60 Hz
 
 **Escape → Graphics → Skip intro** (off by default) starts the game at the title screen, without the publisher logo and the opening movie. The movie still plays when the title is left idle.
 
+**Escape → Graphics → Pause in background** (on by default) pauses the game and its sound while you use another window. Turn it off to keep the game running; keys and buttons still reach it only while its window is selected.
+
 For text, **F1 → Font** offers Original, Pixel Sans, Departure Mono and Plain Sans. The separate [Translator](localization/translator/README.md) can create and edit language packs.
 
 If the game crashes, it saves a report and shows where to find it. Attach that file when reporting the problem on Discord.
@@ -84,8 +86,8 @@ Settings are saved in `pe_mods.ini`. The [mod directory](docs/MODS.md) lists ava
   [player overview](docs/PHONE_CALLS.md) and the full [Phone Calls Writer & Modder Guide](mods/pe_phone/README.md).
 
 - **Randomizer** (`pe_randomizer`): **F1 → Randomizer**, before New Game — shuffles items and keys
-  from a six-digit seed, with keys moved only where the key logic allows, and writes a spoiler file. It runs alone: with
-  it on, the other mods stay off until it is turned off and the game restarted.
+  from a six-digit seed, with keys moved only where the key logic allows, and writes a spoiler file. Your
+  other mods keep running beside it.
 
 Mod builds are experimental; a passing build or test does not establish full in-game compatibility.
 

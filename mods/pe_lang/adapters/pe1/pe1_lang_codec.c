@@ -97,6 +97,8 @@ static unsigned pe1_encode_utf8(const PeLangPack *pack, unsigned char *out, unsi
                 out[n++] = 0xF1; out[n++] = 0xC5;
                 out[n++] = (unsigned char)(lo / 240);
                 out[n++] = (unsigned char)(lo % 240);
+            } else if (cp == '(' || cp == ')') {   /* no brackets in the font: "a (b)" as "a, b" (pe_gametext.h) */
+                if (cp == '(' && n && out[n - 1] == 0x0F && n + 1 < size) out[n - 1] = 0x4B, out[n++] = 0x0F;
             } else {
                 out[n++] = cp < 128 ? 0x0F : 0x2C;
             }

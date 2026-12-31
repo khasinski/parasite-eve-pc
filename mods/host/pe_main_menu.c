@@ -23,6 +23,7 @@ int Menu_MainMenuInputHandler(MenuWidgetNode *node, u32 buttons);
 
 #define PE_HOST_ID      "host"
 #define PE_ROWS_MAX     8
+#define PE_ROWS_ASIDE_MAX 16
 #define PE_DESC_PANEL   0x20   /* the options menu's panel and list layout */
 #define PE_TITLE_BASE   17     /* a selected_base whose title-bar case always prints */
 
@@ -44,7 +45,38 @@ void pe_main_menu_add(const PeMainMenuRow *row, int order) {
 
 static int pe_menu_open_here(void) { return pe_game_loaded() && !pe_in_battle() && !Menu_GetBattleEquipMode(); }
 
-static int pe_shown(int i) { return pe_mod_active(s_rows[i].mod_id) && (!s_rows[i].row->shown || s_rows[i].row->shown()); }
+/* Rows left out while something else is played (main_menu_rows_api.h) */
+static struct { char owner[24], title[24]; } s_aside[PE_ROWS_ASIDE_MAX];
+
+static int pe_aside_find(const char *owner, const char *title) {
+    for (int i = 0; i < PE_ROWS_ASIDE_MAX; ++i)
+        if (s_aside[i].title[0] && !strcmp(s_aside[i].title, title) && (!owner || !strcmp(s_aside[i].owner, owner))) return i;
+    return -1;
+}
+
+int pe_main_menu_set_aside(const char *owner, const char *title, int on) {
+    int i;
+    if (!owner || !*owner || !title || !*title || strlen(owner) >= sizeof s_aside[0].owner ||
+        strlen(title) >= sizeof s_aside[0].title) return -1;
+    i = pe_aside_find(owner, title);
+    if (!on) {
+        if (i >= 0) memset(&s_aside[i], 0, sizeof s_aside[i]);
+        return 0;
+    }
+    if (i >= 0) return 0;
+    for (i = 0; i < PE_ROWS_ASIDE_MAX && s_aside[i].title[0]; ++i) {}
+    if (i == PE_ROWS_ASIDE_MAX) return -1;
+    strcpy(s_aside[i].owner, owner);
+    strcpy(s_aside[i].title, title);
+    return 0;
+}
+
+int pe_main_menu_aside(const char *title) { return title && pe_aside_find(NULL, title) >= 0; }
+
+static int pe_shown(int i) {
+    return pe_mod_active(s_rows[i].mod_id) && !pe_main_menu_aside(s_rows[i].row->title) &&
+           (!s_rows[i].row->shown || s_rows[i].row->shown());
+}
 
 /* The game's rows: one per set action bit. */
 static int pe_game_rows(void) {
@@ -104,7 +136,7 @@ void pe_icon_part(int sprite, int u, int v, int w, int h, int dx, int dy, int dw
     RenderTexturedQuad *q;
     RenderNativeTag *ot;
     int x0, y0;
-    if (!g || used >= 0x4000 || sizeof *q >= 0x4000 - used) return;
+    if (!g || used >= DRAW_PACKET_ARENA_BYTES || sizeof *q >= DRAW_PACKET_ARENA_BYTES - used) return;
     q = (RenderTexturedQuad *)g_DrawPacketCursor;
     g_DrawPacketCursor += sizeof *q;
     q->color.word = g_DrawTextDimmed ? g_DrawColorShaded : g_DrawPrimColor;
@@ -379,13 +411,48 @@ static void pe_confirm_done(MenuWidgetNode *dialog, int yes) {
     if (answer) answer(yes);
 }
 
+#define PE_CONFIRM_WIDTH 288             /* the widest line whose box still fits the screen */
+static unsigned s_confirm_cut;           /* where the question's second line starts; 0: only one line */
+
+/* A question wider than the screen goes on two lines, broken at the space that leaves the shorter
+ * wider half. Returns that width. */
+static int pe_confirm_split(u8 *text) {
+    unsigned i;
+    int widest = Draw_MeasureTextWidth(text);
+    s_confirm_cut = 0;
+    if (widest <= PE_CONFIRM_WIDTH) return widest;
+    for (i = 1; text[i] != G_END; i += Pe_ExtendedGlyph(text + i, NULL) ? 4u : 1u) {
+        int left, right;
+        if (text[i] != pe_glyph(' ')) continue;
+        text[i] = G_END;
+        left = Draw_MeasureTextWidth(text);
+        right = Draw_MeasureTextWidth(text + i + 1);
+        text[i] = pe_glyph(' ');
+        if (right > left) left = right;
+        if (left < widest) widest = left, s_confirm_cut = i + 1;
+    }
+    if (s_confirm_cut) text[s_confirm_cut - 1] = G_END;
+    return widest;
+}
+
+/* Menu_DrawItemLabel with our own second line. */
+static void pe_confirm_draw(MenuWidgetNode *node) {
+    (void)node;
+    Draw_OffsetCursor(0, 0xA);
+    Draw_SetTextDimmed(0);
+    Draw_PrintCenteredText(g_MenuItemLabelBuffer);
+    if (!s_confirm_cut) return;
+    Draw_OffsetCursor(0, 0xE);
+    Draw_PrintCenteredText(g_MenuItemLabelBuffer + s_confirm_cut);
+}
+
 void pe_confirm(const char *question, int default_yes, void (*answer)(int yes)) {
     MenuWidgetNode *panel, *choice;
     int width;
     s_confirm_from = MenuWidget_GetCurrentNode();
     panel = MenuWidget_CreateSimpleNode(0x29, s_confirm_from, 0, 1);
     choice = MenuWidget_CreateNode(0x29, panel, panel);
-    panel->draw = Menu_DrawItemLabel;                    /* prints g_MenuItemLabelBuffer */
+    panel->draw = pe_confirm_draw;                       /* prints g_MenuItemLabelBuffer */
     panel->update = Menu_ConfirmDialogHandler;
     choice->draw = Menu_DrawActionOptionList;
     g_MenuActionTextBase = 5;                            /* Yes / No */
@@ -393,10 +460,10 @@ void pe_confirm(const char *question, int default_yes, void (*answer)(int yes)) 
     choice->cursor_x = default_yes ? 0 : 1;
     pe_tr_ascii(g_MenuItemLabelBuffer, sizeof g_MenuItemLabelBuffer, question);
     g_MenuItemPrimListHandles[0] = 0;
-    width = Draw_MeasureTextWidth(g_MenuItemLabelBuffer);
+    width = pe_confirm_split(g_MenuItemLabelBuffer);
     if (width < 120) width = 120;                        /* the game's layout */
     panel->grid_width = width + 20;
-    panel->visible_rows = 50;
+    panel->visible_rows = s_confirm_cut ? 64 : 50;
     panel->x = (300 - width) >> 1;
     choice->x = (panel->grid_width - 128) >> 1;
     choice->y = panel->visible_rows - 20;

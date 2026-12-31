@@ -20,6 +20,13 @@
 
 #include "pe_image.h"
 
+/* Where game column x of a `width` wide frame is in the buffer. In widescreen the renderer squeezes what the
+ * game draws to 3/4 around the middle and shows the buffer 4/3 wider; a picture put into the buffer directly
+ * has to be squeezed the same way to keep its shape and stay in its menu's frame. */
+static inline int pe_present_column(int x, int width, int widescreen) {
+    return widescreen ? (3 * x + width / 2 + 2) >> 2 : x;
+}
+
 #define PE_PRESENT_MAP_SLOT 4
 #define PE_PRESENT_SPEED_SLOT 5   /* the fast-forward label (pe_speed_label.c) */
 #define PE_PRESENT_SLOTS 6

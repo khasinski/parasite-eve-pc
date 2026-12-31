@@ -14,7 +14,8 @@ DRAWENV g_RenderDrawEnvArray[2];
 int g_ActiveDrawSlot;
 static PeHookFn s_frame_drawn;
 static RECT s_rect[64];
-static int s_loads, s_covered;
+static int s_loads, s_covered, s_wide;
+int Psyz_VideoGetWidescreen(void) { return s_wide; }
 
 int pe_hook_add(int id, PeHookFn fn, void *u, int p, const char *m) {
     (void)u; (void)p; (void)m; assert(id == PE_HOOK_FRAME_DRAWN); s_frame_drawn = fn; return 0;
@@ -54,6 +55,13 @@ int main(void) {
     s_frame_drawn(NULL, NULL);
     assert(s_loads == 0);
     g_RenderDispEnvArray[1].isrgb24 = 0;
+
+    s_wide = 1; s_loads = 0;                            /* widescreen: squeezed to 3/4 around the middle */
+    assert(pe_present_show(0, 100, 50, &img, PE_PRESENT_BOX, 0) == 0);
+    s_frame_drawn(NULL, NULL);
+    assert(s_loads == 4 && s_rect[0].x == 115 && s_rect[0].w == 6 && s_rect[3].y == s_rect[0].y + 3);
+    assert(pe_present_column(160, 320, 1) == 160 && pe_present_column(0, 320, 1) == 40 && pe_present_column(320, 320, 1) == 280);
+    s_wide = 0;
 
     assert(pe_present_show(0, 316, 50, &img, PE_PRESENT_BOX, 0) == 0);   /* off the frame: skipped */
     s_loads = 0;

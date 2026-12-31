@@ -26,6 +26,7 @@ u8 g_MenuItemLabelBuffer[128];
 int g_MenuItemPrimListHandles[2], g_MenuActionTextBase;
 MenuConfirmCallback g_MenuConfirmCallback;
 void Menu_DrawItemLabel(MenuWidgetNode *n) { (void)n; }
+void Draw_PrintCenteredText(u8 *text) { (void)text; }
 void Menu_DrawActionOptionList(MenuWidgetNode *n) { (void)n; }
 int Menu_ConfirmDialogHandler(MenuWidgetNode *n, unsigned int f) { (void)n;(void)f;return 1; }
 static int font_advance=7;
@@ -206,6 +207,14 @@ int main(void) {
         }
     }
     font_advance=7;
+    /* A question too wide for the screen: two lines at a word's end, a taller box that still fits. */
+    pe_confirm("Buy it?",0,NULL);assert(!s_confirm_cut&&s_confirm_choice->parent->visible_rows==50);
+    MenuWidget_DestroyNode(s_confirm_choice->parent);pe_confirm_done(NULL,0);
+    pe_confirm("Buy Police officer (light uniform) for 25 Junk?",0,NULL);
+    assert(s_confirm_cut&&s_confirm_choice->parent->visible_rows==64&&s_confirm_choice->y==44);
+    assert(s_confirm_choice->parent->x>=0&&s_confirm_choice->parent->x+s_confirm_choice->parent->grid_width<=320);
+    assert(Draw_MeasureTextWidth(g_MenuItemLabelBuffer)<=PE_CONFIRM_WIDTH&&Draw_MeasureTextWidth(g_MenuItemLabelBuffer+s_confirm_cut)<=PE_CONFIRM_WIDTH);
+    MenuWidget_DestroyNode(s_confirm_choice->parent);pe_confirm_done(NULL,0);
     /* Unknown entries are opaque in every presentation path, not merely dimmed. */
     all_locked=1;
     int icons_before=effect_sprites,badges_before=custom_badges,prints_before=print_count;

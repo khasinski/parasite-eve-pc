@@ -10,6 +10,9 @@
 
 #include "pe_mod_core.h"
 #include "pe_mod_menu.h"
+#if PE_PLUGIN_UPDATER
+#include "pe_plugin_updater.h"
+#endif
 
 /* Room for every mod in the tree at once (the default list plus the opt-in mods, with RE play):
  * that set registers more than 256 handlers and 32 services, and a full table refuses the rest. */
@@ -370,6 +373,9 @@ static int pe_requires_met(const PeMod *mod) {
 }
 
 void pe_mod_core_shutdown(void) {
+#if PE_PLUGIN_UPDATER
+    pe_plugin_updater_shutdown();
+#endif
     while (s_running_count > 0) {
         const PeMod *mod = s_running[--s_running_count];
         if (mod->shutdown) {

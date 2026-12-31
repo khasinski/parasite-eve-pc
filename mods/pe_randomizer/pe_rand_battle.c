@@ -28,6 +28,7 @@
 #include "pe_mod_host.h"
 #include "pe_game.h"
 #include "pe_hooks.h"
+#include "pe_services.h"
 #include "pe1/battle.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/field_actor.h"
@@ -86,6 +87,16 @@ static const PeRandBattleMap *pe_rand_map_of(int room, unsigned entity) {
         if (s_map[i].room == room && s_map[i].entity == entity) return &s_map[i];
     return NULL;
 }
+
+/* The foe a slot shows is the one whose script runs there, not the one whose numbers it fights with. */
+static int pe_rand_enemy_home(int room, unsigned entity, int *home_room, unsigned *home_entity) {
+    const PeRandBattleMap *map = pe_rand_map_of(room, entity);
+    if (!map || !map->ai) return 0;
+    *home_room = map->ai->room;
+    *home_entity = map->ai->entity;
+    return 1;
+}
+static const PeEnemyHomeApi s_home_api = {pe_rand_enemy_home};
 
 void pe_rand_battle_clear(void) {
     s_map_count = 0;
@@ -169,10 +180,15 @@ static int pe_rand_battle_scene(void *ctx, void *user) {
     return 0;
 }
 
+/* An enemy's own numbers are there, and its attack at the slot's strength, before any other mod reads or
+ * changes them, whatever order the mods started in. */
+enum { PE_RAND_FIRST = PE_PRIORITY_EARLY - 100 };
+
 void pe_rand_battle_register(void) {
+    pe_service_publish("enemy_home", 1, &s_home_api, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_battle_scene, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_ENEMY_FIELD, pe_rand_battle_field, NULL, PE_PRIORITY_NORMAL, MOD_ID);
-    pe_hook_add(PE_HOOK_ENEMY_POWER, pe_rand_battle_power, NULL, PE_PRIORITY_NORMAL, MOD_ID);
-    pe_hook_add(PE_HOOK_FRAME, pe_rand_battle_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
-    pe_hook_add(PE_HOOK_BATTLE_UPDATE, pe_rand_battle_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_ENEMY_POWER, pe_rand_battle_power, NULL, PE_RAND_FIRST, MOD_ID);
+    pe_hook_add(PE_HOOK_FRAME, pe_rand_battle_frame, NULL, PE_RAND_FIRST, MOD_ID);
+    pe_hook_add(PE_HOOK_BATTLE_UPDATE, pe_rand_battle_frame, NULL, PE_RAND_FIRST, MOD_ID);
 }

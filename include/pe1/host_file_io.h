@@ -133,7 +133,14 @@ static inline int pe_profile_target_ok(const char *p) {
 }
 static inline int pe_profile_flush(FILE *f) { return !ferror(f) && !fflush(f) && !fsync(fileno(f)); }
 static inline int pe_profile_replace(const char *a, const char *b) { return !rename(a, b); }
-static inline int pe_file_publish_new(const char*a,const char*b){if(link(a,b))return 0;unlink(a);return 1;}
+/* Gives `a` the name `b`, never over an existing file. A hard link does both in one step, but
+ * exFAT, FAT, and some network and Android storage have none: there the name is checked first. */
+static inline int pe_file_publish_new(const char *a, const char *b) {
+    struct stat s;
+    if (!link(a, b)) { unlink(a); return 1; }
+    if (errno == EEXIST || !stat(b, &s) || errno != ENOENT) return 0;
+    return !rename(a, b);
+}
 #endif
 /* Close exactly once; a successful close alone does not clear an earlier write error. */
 static inline int pe_file_close_written(FILE *f) {

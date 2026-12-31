@@ -43,6 +43,9 @@ typedef struct PePreviewBackend {
      * Returns 1 if presented by the GPU backend, 0 to fall back to the 1x CPU presenter. */
     int (*present)(int slot, int x, int y, int w, int h,
                    int tw, int th, const uint8_t *rgba, uint32_t box_rgb, int linear_filter);
+    /* Put the slot's last presented picture into this frame too, unchanged: the game draws two
+     * buffers in turn and clears each, so a picture lasts one frame. 1 done, 0 present it again. */
+    int (*repeat)(int slot, int x, int y, int w, int h, int linear_filter);
     void (*hide)(int slot);
 } PePreviewBackend;
 

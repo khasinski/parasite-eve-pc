@@ -198,6 +198,7 @@ static struct {
     /* 1: the speed binding switches the speed-up on and off instead of holding it */
     int speed_toggle;
     int skip_intro; /* start at the title: no publisher logo, no opening movie */
+    int pause_unfocused; /* 1: pause the game and its sound while another window has the focus */
     unsigned analog_run_threshold;
     /* 16 pad buttons, then speed hold and screenshot capture (unbound by default) */
     int keys[21];
@@ -1203,6 +1204,11 @@ static int Host_ParseOptionValue(const char *section, const char *key, char *val
             return 0;
         }
         host_options.skip_intro = v;
+    } else if (!strcmp(section, "game") && !strcmp(key, "pause_unfocused")) {
+        if (v > 1) {
+            return 0;
+        }
+        host_options.pause_unfocused = v;
     } else if (!strcmp(section, "keyboard") || !strcmp(section, "controller")) {
         for (unsigned i = 0; i < HOST_BINDING_COUNT; ++i) {
             if (!strcmp(key, host_button_names[i])) {
@@ -1338,7 +1344,8 @@ static int Host_SaveOptions(void) {
         "[game]\n"
         "speed = %u\n"
         "speed_toggle = %s\n"
-        "skip_intro = %s\n\n"
+        "skip_intro = %s\n"
+        "pause_unfocused = %s\n\n"
         "[controls]\n"
         "field_run_threshold = %u\n\n"
         "[discs]\n"
@@ -1362,6 +1369,7 @@ static int Host_SaveOptions(void) {
         host_options.speed_factor,
         host_options.speed_toggle ? "true" : "false",
         host_options.skip_intro ? "true" : "false",
+        host_options.pause_unfocused ? "true" : "false",
         host_options.analog_run_threshold
     );
     Host_WriteString(file, host_options.discs[0]);
@@ -1817,6 +1825,7 @@ static void Host_InitOptions(int enabled) {
     host_options.speed_factor = 2;
     host_options.speed_toggle = 0;
     host_options.skip_intro = 0;
+    host_options.pause_unfocused = 1;
     host_options.analog_run_threshold = 85;
     host_options.screenshot_auto_upload = 1;
     host_options.screenshot_upload_url[0] = '\0';
@@ -1965,6 +1974,30 @@ static void Host_ApplyVsync(SDL_Window *window) {
 #endif
 }
 
+#ifdef PE_MODS
+/* The model previews (Bestiary, Wardrobe) follow the renderer's picture detail. */
+static void Host_UpdatePreviewGraphics(SDL_Window *window) {
+    PePreviewGraphicsState pg;
+    memset(&pg, 0, sizeof pg);
+    pg.requested_scale = (uint32_t)(host_options.scale > 0 ? host_options.scale : 1);
+    pg.effective_scale = window ? (uint32_t)Psyz_VideoGetInternalResolution() : pg.requested_scale;
+    if (host_options.model_filtering) pg.model_flags |= PE_PREVIEW_GFX_FILTERING;
+    if (host_options.antialiasing) pg.model_flags |= PE_PREVIEW_GFX_ANTIALIASING;
+    if (host_options.geometry_correction) pg.model_flags |= PE_PREVIEW_GFX_GEOM_CORRECT;
+    if (host_options.dynamic_lighting) pg.model_flags |= PE_PREVIEW_GFX_DYNAMIC_LIGHT;
+#ifdef PE_PS5_GPU_NATIVE
+    if (host_options.hd_models) pg.model_flags |= PE_PREVIEW_GFX_HD_TEXTURES;
+#endif
+    if (host_options.scale <= 1 && !host_options.model_filtering &&
+        !host_options.antialiasing && !host_options.geometry_correction &&
+        !host_options.dynamic_lighting) {
+        pg.model_flags |= PE_PREVIEW_GFX_CLASSIC;
+    }
+    pg.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
+    pe_preview_graphics_update(&pg);
+}
+#endif
+
 static void Host_ApplyOptions(SDL_Window *window) {
 #ifdef PE_PS5_GPU_NATIVE
     Psyz_VideoSetShutdownCallback(Host_NativeApplicationShutdown);
@@ -2011,26 +2044,7 @@ static void Host_ApplyOptions(SDL_Window *window) {
         host_options.effect_geometry_correction = Psyz_VideoGetEffectGeometryCorrection();
     }
 #ifdef PE_MODS
-    {
-        PePreviewGraphicsState pg;
-        memset(&pg, 0, sizeof pg);
-        pg.requested_scale = (uint32_t)(host_options.scale > 0 ? host_options.scale : 1);
-        pg.effective_scale = window ? (uint32_t)Psyz_VideoGetInternalResolution() : pg.requested_scale;
-        if (host_options.model_filtering) pg.model_flags |= PE_PREVIEW_GFX_FILTERING;
-        if (host_options.antialiasing) pg.model_flags |= PE_PREVIEW_GFX_ANTIALIASING;
-        if (host_options.geometry_correction) pg.model_flags |= PE_PREVIEW_GFX_GEOM_CORRECT;
-        if (host_options.dynamic_lighting) pg.model_flags |= PE_PREVIEW_GFX_DYNAMIC_LIGHT;
-#ifdef PE_PS5_GPU_NATIVE
-        if (host_options.hd_models) pg.model_flags |= PE_PREVIEW_GFX_HD_TEXTURES;
-#endif
-        if (host_options.scale <= 1 && !host_options.model_filtering &&
-            !host_options.antialiasing && !host_options.geometry_correction &&
-            !host_options.dynamic_lighting) {
-            pg.model_flags |= PE_PREVIEW_GFX_CLASSIC;
-        }
-        pg.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
-        pe_preview_graphics_update(&pg);
-    }
+    Host_UpdatePreviewGraphics(window);
 #endif
     Psyz_VideoSetWidescreen(host_options.widescreen != 0);
     Host_ApplyVsync(window);
@@ -4018,6 +4032,18 @@ static void Host_PauseForFocus(SDL_Window *game) {
     }
 }
 
+/* The game window lost the focus. True: the game waited here until the focus came back. */
+static bool Host_FocusLost(SDL_Window *game) {
+    if (host_options.pause_unfocused) {
+        Host_PauseForFocus(game);
+        return true;
+    }
+    /* The game plays on. Its keys, buttons and mouse are released and stay so until the focus
+     * is back (Boot_HandlePadEvent); a speed-up being held ends too. */
+    if (!host_options.speed_toggle) Host_ResetSpeedHold();
+    return false;
+}
+
 /* The game runs at speed_factor while the bound key, button or trigger is held. */
 static bool Host_SpeedHoldEvent(const SDL_Event *event) {
     int key = host_options.keys[HOST_SPEED_BINDING];
@@ -4688,8 +4714,7 @@ static bool Host_SettingsEvent(const SDL_Event *event) {
     }
     if (game && event->type == SDL_EVENT_WINDOW_FOCUS_LOST &&
         event->window.windowID == SDL_GetWindowID(game)) {
-        Host_PauseForFocus(game);
-        return true;
+        return Host_FocusLost(game);
     }
 #ifdef PE_PS5
     if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
@@ -4774,6 +4799,33 @@ static void Host_CharacterPackAction(int choose){
 #define STATE_FLAG_IMAGE_BUSY 0x00100000U
 #define STATE_FLAG_READY 0x00000100U
 
+/* The main loop cannot go on (usually the disc image could not be read). This is
+ * no crash, so there is no crash report: the reason goes to the log, and
+ * Host_TellStop shows it once the game is shut down. */
+static char host_stop_reason[160];
+static void Host_StopGame(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vsnprintf(host_stop_reason, sizeof(host_stop_reason), format, args);
+    va_end(args);
+    fprintf(stderr, "%s\n", host_stop_reason);
+}
+
+#ifndef PE_PS5_GPU_NATIVE
+static void Host_TellStop(int interactive) {
+    char log[4096] = "", message[5200];
+    if (!host_stop_reason[0] || !interactive) return;
+    int kept = CrashReport_KeepLog(log, sizeof(log));
+    snprintf(message, sizeof(message),
+             "Sorry, the game had to close: it could not load what comes next.\n\n"
+             "Error: %s\n\n"
+             "The usual reason is a disc image that is incomplete or can no longer be read. "
+             "Copy both disc images to this computer's own drive again, then continue from your last save.%s%s",
+             host_stop_reason, kept ? "\n\nIf it happens again, please send us this file on Discord:\n" : "", log);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Parasite Eve", message, NULL);
+}
+#endif
+
 #ifndef PE_HOST_SETTINGS_TEST
 /* Appends to a crash report section; text past its end is dropped. */
 static void Host_CrashAppend(char *out, size_t size, size_t *used, const char *format, ...) {
@@ -4783,6 +4835,15 @@ static void Host_CrashAppend(char *out, size_t size, size_t *used, const char *f
     const int n = vsnprintf(out + *used, size - *used, format, args);
     va_end(args);
     if (n > 0) *used += (size_t)n < size - *used ? (size_t)n : size - *used - 1;
+}
+
+/* The staff roll played in silence: say why, without stopping the game before its Clear Data save. */
+static void Host_CreditsMusicLost(void) {
+    fprintf(stderr, "Credits music could not be read from Disc 2 (XASTREAM/CREDITS.XA)\n");
+    CrashReport_KeepLog(NULL, 0);
+#if defined(PE_MODS) && !defined(PE_PS5)
+    pe_toast("The credits music could not be read. Your Disc 2 image may be incomplete.");
+#endif
 }
 
 /* File name only: reports are shared, and folders can hold the user's name. */
@@ -6030,6 +6091,12 @@ images_ready:;
         Host_ApplyOptions(window);
         Host_SaveOptions();
     }
+#ifdef PE_MODS
+    else if (Psyz_GetWindow_SDL3()) {   /* --headless-gpu: draw the previews as a player sees them */
+        host_options.scale = internal_resolution;
+        Host_UpdatePreviewGraphics(Psyz_GetWindow_SDL3());
+    }
+#endif
     mode = 0;
 
     for (;;) {
@@ -6038,7 +6105,7 @@ images_ready:;
 
         int image_status = Asset_OpenPeImage();
         if (image_status != 0) {
-            fprintf(stderr, "Game image mount failed: %d\n", image_status);
+            Host_StopGame("Game image mount failed: %d", image_status);
             goto shutdown;
         }
 
@@ -6046,7 +6113,7 @@ images_ready:;
         Boot_InitSubsystems();
         int startup_status = Scene_LoadSceneData();
         if (startup_status < 0) {
-            fprintf(stderr, "Scene startup failed: %d\n", startup_status);
+            Host_StopGame("Scene startup failed: %d", startup_status);
             goto shutdown;
         }
 
@@ -6056,7 +6123,9 @@ images_ready:;
             if (g_GameState.flags & STATE_FLAG_IMAGE_BUSY) {
                 int display_status = Render_InitDisplayLists(mode);
                 if (display_status < 0) {
-                    fprintf(stderr, "Game image selection failed: %d\n", display_status);
+                    /* No image: the player was asked for the disc and chose to quit. */
+                    if (!g_CdImageVolumes[mode - 1]) fprintf(stderr, "Disc %d was not selected\n", mode);
+                    else Host_StopGame("Game image selection failed: %d", display_status);
                     goto shutdown;
                 }
                 g_GameState.flags &= ~STATE_FLAG_IMAGE_BUSY;
@@ -6070,11 +6139,11 @@ images_ready:;
             case 0xA8000048: {
                 int overlay_status = Boot_LoadOverlayTables();
                 if (overlay_status < 0) {
-                    fprintf(stderr, "Boot assets failed: %d\n", overlay_status);
+                    Host_StopGame("Boot assets failed: %d", overlay_status);
                     goto shutdown;
                 }
                 if (FxCommon_RunFrameLoop() < 0) {
-                    fprintf(stderr, "Effect scene startup failed\n");
+                    Host_StopGame("Effect scene startup failed");
                     goto shutdown;
                 }
                 g_GameState.flags |= 1;
@@ -6087,20 +6156,21 @@ images_ready:;
                     break;
                 }
                 if (CdRom_LoadBootAudio() < 0) {
-                    fprintf(stderr, "Boot display assets failed\n");
+                    Host_StopGame("Boot display assets failed");
                     goto shutdown;
                 }
                 if (BootDisplay_RunDisplay() < 0) {
-                    fprintf(stderr, "Boot display failed\n");
+                    Host_StopGame("Boot display failed");
                     goto shutdown;
                 }
+                if (g_BootDisplayMusicLost) Host_CreditsMusicLost();
                 g_SceneDispatchToken = 0xA80830C8;
                 g_GameState.flags |= 1;
                 break;
             case 0xA9400048: {
                 int title_status = CdRom_LoadInitialImage();
                 if (title_status < 0) {
-                    fprintf(stderr, "Title assets failed: %d\n", title_status);
+                    Host_StopGame("Title assets failed: %d", title_status);
                     goto shutdown;
                 }
                 int title_choice = MenuCard_RunListScreen();
@@ -6113,7 +6183,7 @@ images_ready:;
             default: {
                 int frame_status = Boot_RunFrame();
                 if (frame_status < 0) {
-                    fprintf(stderr, "Scene frame startup failed: %d\n", frame_status);
+                    Host_StopGame("Scene frame startup failed: %d", frame_status);
                     goto shutdown;
                 }
                 break;
@@ -6170,6 +6240,7 @@ shutdown:
     free(g_BootHostPadEvents);
     g_BootHostPadEvents = NULL;
     g_BootHostPadEventCount = 0;
+    Host_TellStop(interactive);
     return result;
 #endif
 }

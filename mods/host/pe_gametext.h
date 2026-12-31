@@ -37,10 +37,19 @@ static inline unsigned char pe_glyph(char c) {
     }
 }
 
-/* ASCII text in glyph code into `out` (size bytes, 0xFF-terminated); returns out. */
+/* ASCII text in glyph code into `out` (size bytes, 0xFF-terminated); returns out. The font has no
+ * brackets: "Maeda (backpack)" reads "Maeda, backpack". */
 static inline unsigned char *pe_text_from_ascii(unsigned char *out, unsigned size, const char *ascii) {
     unsigned n = 0;
-    for (; *ascii && n + 1 < size; ++ascii) out[n++] = pe_glyph(*ascii);
+    for (; *ascii && n + 1 < size; ++ascii) {
+        if (*ascii == ')') continue;
+        if (*ascii == '(' && n) {
+            if (out[n - 1] == pe_glyph(' ')) out[n - 1] = pe_glyph(',');
+            if (out[n - 1] == pe_glyph(',')) out[n++] = pe_glyph(' ');
+            continue;
+        }
+        out[n++] = pe_glyph(*ascii);
+    }
     out[n] = G_END;
     return out;
 }
