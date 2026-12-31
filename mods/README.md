@@ -19,7 +19,7 @@ Two switches, so a modded build is safe to hand out:
   A mod can ask in its init to run alone (`pe_mod_run_alone`): while it runs, no other mod starts,
   and Manage mods says which one runs alone. No mod in the default list does.
   A handler added with `pe_hook_add_beside` goes on beside it (only Always run has any).
-  The exceptions are **Language packs** and **Font**: a language or font the player picked is no
+  The exceptions are **Language packs**, **Font** and **HD menu**: what the player picked there is no
   gameplay change, so they run with All mods off too (their own toggles turn them off).
 
 The upstream test suite (`-DBUILD_TESTING=ON`) gives the same results with `PE_MODS` on and off.

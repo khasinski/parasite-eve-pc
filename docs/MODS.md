@@ -64,8 +64,8 @@ The in-game downloader manages its own version and integrity checks.
 2. Turn on **All mods**. It is off by default.
 3. Restart the game.
 
-While **All mods** is off, no mod runs and the game plays as the original. The one exception is
-**Language packs**: a language you picked still applies.
+While **All mods** is off, no mod runs and the game plays as the original. The exceptions are
+**Language packs**, **Font** and **HD menu**: what you picked there still applies.
 
 Under **All mods** there is one switch for each mod, and every one is on by default. A mod turned
 off doesn't start, and neither do the mods that need it. Changes in Manage mods apply the next time
