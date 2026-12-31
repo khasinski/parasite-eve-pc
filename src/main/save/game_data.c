@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "common.h"
 #include "pe_hooks.h"
 #include <string.h>
@@ -428,6 +429,7 @@ void Save_RestoreHeader(void) {
         prompt = g_SaveRuntimeState.windows.metadata[1].text;
     }
     Menu_CopyPromptCodes(prompt);
+    if (Aya_RepairLevel99()) printf("Save: gave back what 0.18 took at level 99 (level %d)\n", g_AyaSaveState.level + 1);
 }
 
 extern u32 g_MenuErrorSoundPending;
@@ -870,6 +872,31 @@ void Inv_InitMaxLevelInventory(s32 arg0) {
         category += 1;
     } while (category < 7);
     Battle_SyncEquipSlots();
+}
+
+/* 0.18's EXP lookup went wrong from 990,658 to 999,998 EXP, where the disc's gives level 99 (#430).
+ * A level is worth 10 points in each stat, and saves were left in one of two states:
+ *  - Aya went past 990,658 in 0.18: she stopped at level 97 or 98, and later versions see no level to gain;
+ *  - she was at 99 already: the level stayed, but passing 995,158 took one level's points.
+ * Nothing but levels changes the first three stats, so at 99 they show the second state exactly. */
+int Aya_RepairLevel99(void) {
+    enum { TOP = 0x62, PER_LEVEL = 10, LEVEL_ONLY_STATS = 3 };
+    AyaSaveState *aya = &g_AyaSaveState;
+    int i, missing;
+
+    if (aya->level < TOP - 2 || aya->level > TOP ||
+        Aya_StatBinarySearch((int)aya->total_exp, Aya_GetLevelExpTable()) != TOP) return 0;
+    missing = (TOP - aya->level) * PER_LEVEL;
+    if (!missing) {
+        missing = PER_LEVEL;
+        for (i = 0; i < LEVEL_ONLY_STATS; i++) {
+            int earned = ((int *)Aya_GetStatGrowthTable(i))[0] + TOP * PER_LEVEL;
+            if (aya->stats.levels[i] != earned - PER_LEVEL) return 0;
+        }
+    }
+    for (i = 0; i < 7; i++) aya->stats.levels[i] += missing;
+    aya->level = TOP;
+    return missing;
 }
 
 int Aya_StatBinarySearch(int value, int *table) {

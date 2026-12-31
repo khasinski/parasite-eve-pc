@@ -171,6 +171,8 @@ void *Aya_GetLevelExpTable(void);
 
 void Inv_RecalcSlotStats(void);
 int Aya_StatBinarySearch(int value, int *table);
+/* Host: gives back what 0.18's level lookup withheld or took (#430). Returns the points given to each stat. */
+int Aya_RepairLevel99(void);
 void Aya_StatQueryDistanceAndSubLevel(int kind, int value, int *distance_out, int *sublevel_out);
 int Aya_StatOverflowQuery(int kind, int value);
 int Battle_GetScaledMaxHP(int level);
