@@ -86,8 +86,8 @@ Settings are saved in `pe_mods.ini`. The [mod directory](docs/MODS.md) lists ava
   [player overview](docs/PHONE_CALLS.md) and the full [Phone Calls Writer & Modder Guide](mods/pe_phone/README.md).
 
 - **Randomizer** (`pe_randomizer`): **F1 → Randomizer**, before New Game — shuffles items and keys
-  from a six-digit seed, with keys moved only where the key logic allows, and writes a spoiler file. It runs alone: with
-  it on, the other mods stay off until it is turned off and the game restarted.
+  from a six-digit seed, with keys moved only where the key logic allows, and writes a spoiler file. Your
+  other mods keep running beside it.
 
 Mod builds are experimental; a passing build or test does not establish full in-game compatibility.
 

@@ -44,7 +44,8 @@ static int pe_keys_take(uint16_t id) {
     pe_log("key_add", "item=0x%02X pocket=1", (unsigned)id);
     return 1;
 }
-static const PeKeysApi s_api = { pe_keys_take };
+static int pe_keys_held(uint16_t id) { return pe_find(id) >= 0; }
+static const PeKeysApi s_api = { pe_keys_take, pe_keys_held };
 
 /* Pocketed keys back into Aya's bag as space allows (one already there just leaves the pocket).
  * Returns how many stay pocketed: the bag is full. */

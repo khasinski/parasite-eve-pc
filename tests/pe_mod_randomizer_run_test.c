@@ -84,12 +84,15 @@
  * none of whose gives ran in a seeded line (say only in a room no way leads to) fails the test.
  *
  * Story gates: a line with gate runs with the real mod. The first such line starts the mod host from a
- * pe_mods.ini written for its seed= (Randomize new games on, so the randomizer runs alone), in <out>.mods/;
+ * pe_mods.ini written for its seed= (Randomize new games on, the default mods beside it, then the lines of
+ * the file PE_RUN_SETTINGS names), in <out>.mods/;
  * every gate line must share that seed. Each gate run is a new game (PE_HOOK_NEW_GAME), the mod patches
  * the room itself (PE_HOOK_SCENE_START), and CountItems asks the mod first (PE_HOOK_ITEM_COUNT), then
  * keys=all. The line ends in asked=<+OFF:item>answer for each CountItems step>. Checks: shut=+OFF (the
  * key test at that listing offset ran and always answered 0), open=+OFF (it ran and answered nonzero).
  * A shut= step must be a table lock (pe_rand_locks.h) whose key the layout moved.
+ * pocket=D2,.. (gate lines): those keys are in the key pocket (pe_qol) and not in the bag. saves: the new game's
+ * save is written with every mod's data, and holds the run.
  *
  * Moved doors (Hard): the line's variables are set before the mod's scene start, as in the game. A gate
  * line with from=M024 first loads that room and starts it for the mod (Aya leaving it, its door moved),
@@ -147,9 +150,13 @@
 #include "pe1/script_node.h"
 #include "pe1/script_queue.h"
 #include "pe1/script_state.h"
+#include "../mods/host/pe_extension_store.h"
 #include "pe_hooks.h"
 #include "pe_randomizer.h"
 #include "../mods/host/pe_mod_menu.h"
+#include "../mods/host/pe_mod_host.h"
+#include "../mods/host/pe_save.h"
+#include "../mods/host/pe_services.h"
 #include "pe_rand_foes.h"
 #include "pe_rand_enemies.h"
 #include "pe_rand_locks.h"
@@ -551,6 +558,7 @@ struct Run {
     unsigned nwant, nnever, nflag, nclear, nran; u32 want[8], never[8], ran_at[4], flag_bit[8], clear_bit[8]; u16 flag_var[8], clear_var[8];
     int gate; unsigned nshut, nopen; u32 shut[8], open[8];    /* gate: the real mod answers key tests */
     int held; unsigned nheld; u32 held_item[8];               /* keys=none / keys=D6,..: only those held */
+    unsigned npocket; u32 pocket[4]; int saves;               /* pocket=D2,.. and saves */
     unsigned from, door; int has_door, has_arrive, floor; u32 arrive;   /* from=, door=, arrive=, floor */
     int full, swap; unsigned nhas, nlack; u32 has[4], lack[4];   /* bag=full, swap=N, has=, lack= */
     int stats; unsigned nforce; u16 force_to[4], force_room[4], force_from[4];   /* stats, force=5<M005:2 */
@@ -572,6 +580,13 @@ static int start_gate(const Run *r) {
     if (!(f = fopen(path, "w"))) return 0;
     fprintf(f, "Manage mods/All mods=1\nManage mods/Randomizer=1\nRandomizer/Randomize new games=1\nRandomizer/Randomize enemies=%d\n"
             "Randomizer/Seed=%u\n", r->foes, r->seed);
+    if (getenv("PE_RUN_SETTINGS")) {
+        char line[256];
+        FILE *more = fopen(getenv("PE_RUN_SETTINGS"), "r");
+        if (!more) { fclose(f); return 0; }
+        while (fgets(line, sizeof(line), more)) fputs(line, f);
+        fclose(more);
+    }
     fclose(f);
     snprintf(path, sizeof(path), "%s/prefs", gate_dir);   /* only its folder is used */
     PE_HOOK(PE_HOOK_INIT, (&(PeHookInit){0, path}));
@@ -656,6 +671,15 @@ static int parse_run(char *line, Run *r) {
             continue;
         }
         if (!strncmp(tok, "id=", 3)) { snprintf(r->id, sizeof(r->id), "%s", tok + 3); continue; }
+        if (!strncmp(tok, "pocket=", 7)) {
+            for (char *p = tok + 7, *end; *p; p = *end ? end + 1 : end) {
+                const u32 item = (u32)strtoul(p, &end, 16);
+                if (end == p || (*end && *end != ',') || r->npocket == 4) return 0;
+                r->pocket[r->npocket++] = item;
+            }
+            continue;
+        }
+        if (!strcmp(tok, "saves")) { r->saves = 1; continue; }
         if (!strcmp(tok, "press")) { r->press = 1; continue; }
         if (!strcmp(tok, "animwait")) { r->animwait = 1; continue; }
         if (!strcmp(tok, "bag=full")) { r->full = 1; continue; }
@@ -764,6 +788,49 @@ static void do_run(const Run *r, FILE *out) {
     if (r->nai && !r->gate) { FAIL("M%03u: ai= needs gate (the real mod)", r->room); return; }
     if (r->foes && !r->gate) { FAIL("M%03u: foes needs gate (the real mod)", r->room); return; }
     if (r->gate) PE_HOOK(PE_HOOK_NEW_GAME, (&(PeHookNewGame){PE_NEW_GAME_TITLE}));
+    if ((r->npocket || r->saves) && !r->gate) { FAIL("M%03u: pocket= and saves need gate (the real mods)", r->room); return; }
+    if (r->npocket) {
+        static FieldActor stand_in;   /* a game is loaded, as far as the pocket asks (pe_game_loaded) */
+        const PeKeysApi *keys = pe_service_get("keys", 1);
+        FieldActor *aya = g_PlayerEntity;
+        if (!g_AyaSaveState.max_hp) g_AyaSaveState.max_hp = 1;
+        if (!aya) g_PlayerEntity = &stand_in;
+        for (unsigned i = 0; i < r->npocket; ++i, ++checks_done)
+            if (!keys || !keys->take((uint16_t)r->pocket[i]) || !keys->held((uint16_t)r->pocket[i])) {
+                FAIL("M%03u: key %#x didn't go into the pocket", r->room, r->pocket[i]);
+                break;
+            }
+        g_PlayerEntity = aya;
+    }
+    if (r->saves) {   /* as the game does: the card's path first, then the write; and a load of it over another run */
+        static const char path[] = "BASLUS-00662PETEST";
+        static uint8_t card[0x2000], bytes[744], layout[2048], again[2048];
+        unsigned version, size = 0, size2 = 0;
+        int kept;
+        memset(card, 0, sizeof(card));
+        if (pe_mod_save_path(path) < 0 || PE_HOOK(PE_HOOK_SAVE_WRITE, card) < 0) {
+            FAIL("M%03u: the save was refused", r->room);
+            return;
+        }
+        pe_mod_save_committed(path);
+        if (pe_save_peek(card, "pe_randomizer.run", &version, bytes, sizeof(bytes), &size) != 1) FAIL("M%03u: the save has no run", r->room);
+        kept = pe_extension_peek(path, card, "pe_randomizer/layout", 1, &version, layout, sizeof(layout), &size);
+        if (kept != 1 || !layout[0]) FAIL("M%03u: the layout is not beside the save (%d)", r->room, kept);
+        PE_HOOK(PE_HOOK_NEW_GAME, (&(PeHookNewGame){PE_NEW_GAME_TITLE}));
+        if (pe_mod_load_admit(path, card) < 0) FAIL("M%03u: the save isn't taken back", r->room);
+        else {
+            PE_HOOK(PE_HOOK_SAVE_READ, card);
+            memset(card, 0, sizeof(card));
+            if (pe_mod_save_path(path) < 0 || PE_HOOK(PE_HOOK_SAVE_WRITE, card) < 0) FAIL("M%03u: the loaded game can't be saved", r->room);
+            else {
+                pe_mod_save_committed(path);
+                if (pe_extension_peek(path, card, "pe_randomizer/layout", 1, &version, again, sizeof(again), &size2) != 1 ||
+                    size2 != size || memcmp(layout, again, size))
+                    FAIL("M%03u: the layout changed over a load", r->room);
+            }
+        }
+        ++checks_done;
+    }
     if (!r->foes) {   /* foes: the plan the mod's New Game gave the switches stays */
         pe_rand_battle_clear();
         pe_rand_ai_clear();

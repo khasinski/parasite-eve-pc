@@ -1,0 +1,13 @@
+# The randomizer with the default mods beside it: ctest mod-randomizer-mods (test-mod-randomizer-run, gate lines).
+# A key only in the key pocket (pe_qol) never opens a gate early, and opens it once the story is there. As gate-runs.txt.
+M051 0x88 0x0 gate win keys=none pocket=D6 press at=-201,247,2048 shut=+4A0 seed=245,2 id=pocket-gate-shut
+M051 0x88 0x0 V0x2d=0x800 gate win keys=none pocket=D6 press at=-201,247,2048 open=+4A0 flag=V0x2d|0x40000 seed=245,2 id=pocket-gate-open
+# The doors the mod points at its own bits find a pocketed key: Theater (Dressing, Rehearsal), Blue Cardkey, St. Francis.
+M012 0x0 0x0 gate keys=none pocket=C8,C9 flag=V0x19|0x30000000 seed=245,2 id=pocket-theater
+M339 0x190 0x0 gate keys=none pocket=D2 flag=V0x19|0x40000000 seed=245,2 id=pocket-blue
+M321 0x190 0x0 gate keys=none pocket=D1 flag=V0x19|0x2000000 seed=245,2 id=pocket-francis
+# and stay shut without it
+M339 0x190 0x0 gate keys=none clear=V0x19|0x40000000 seed=245,2 id=no-blue
+M321 0x190 0x0 gate keys=none clear=V0x19|0x2000000 seed=245,2 id=no-francis
+# Every mod's data and the run in one save.
+M012 0x0 0x0 gate keys=none saves seed=245,2 id=saves

@@ -9,6 +9,7 @@
 - Fixed the game closing without a word during the ending when the credits music could not be read from Disc 2 (an incomplete image, or a drive that stopped answering). The credits now play on in silence and the Clear Data save is offered as usual.
 - When the game has to stop because a disc image can't be read, it now says so and keeps that run's log as `logs/error-<date>.txt`.
 - **Escape > Graphics > Pause in background** (on by default) can be turned off to keep the game and its sound running while you use another window.
+- Randomizer: your other mods now run beside it, so costumes, languages, shops, stacked items and the rest stay on in a randomized game. **Randomize new games** reaches the next New Game without a restart.
 
 ## 0.18.1-beta
 

@@ -13,6 +13,7 @@
 #include "pe_game.h"
 #include "pe_mod_host.h"
 #include "pe_mod_menu.h"
+#include "pe_services.h"
 #include "pe_model.h"
 #include "pe_wardrobe.h"
 #include "pe1/game_state.h"
@@ -73,9 +74,17 @@ static const PeJunkApi s_junk_api = { junk_enabled, junk_count, junk_spend };
 static int s_rules = 1, s_rules_published = 1;      /* pe_economy's Costume unlock rules, on by default */
 static int rules_active(void) { return s_rules; }
 static const PeCostumeRulesApi s_rules_api = { rules_active };
+static const PeCreatureKey *s_home_from, *s_home_to;
+static int enemy_home(int room, unsigned entity, int *home_room, unsigned *home_entity) {
+    if (!s_home_from || room != s_home_from->map || entity != s_home_from->actor) return 0;
+    *home_room = s_home_to->map; *home_entity = s_home_to->actor;
+    return 1;
+}
+static const PeEnemyHomeApi s_home_api = {enemy_home};
 const void *pe_service_get(const char *name, int v) {
     int i;
     (void)v;
+    if (strcmp(name, "enemy_home") == 0) return &s_home_api;
     if (strcmp(name, "junk") == 0) return &s_junk_api;
     if (strcmp(name, "costume_rules") == 0) return s_rules_published ? &s_rules_api : NULL;
     for (i = 0; i < s_nsvc; ++i) if (strcmp(s_svc[i].name, name) == 0) return s_svc[i].api;
@@ -232,6 +241,18 @@ static void native_species_regressions(const PeBestiaryApi *b) {
         for (int i = 0; i < PE_CREATURES; ++i)
             assert(((b->state(handles[i]) & PE_BESTIARY_WEAK) != 0) == (i == k->creature));
     }
+    /* A swapped enemy (the randomizer's enemy_home) is the creature it shows, not the slot's. */
+    for (int n = 0; n < PE_CREATURE_KEYS; ++n) {
+        const PeCreatureKey *slot = &g_pe_creature_keys[n], *foe = &g_pe_creature_keys[(n * 7 + 3) % PE_CREATURE_KEYS];
+        s_room = slot->map; actor.modelIndex = slot->actor;
+        ((FieldActor *)&actor)->type_id = slot->actor;
+        s_home_from = slot; s_home_to = foe;
+        for (int i = 0; i < PE_CREATURES; ++i) before[i] = b->kills(handles[i]);
+        kill_once(0, slot->id);
+        for (int i = 0; i < PE_CREATURES; ++i)
+            assert(b->kills(handles[i]) == before[i] + (unsigned)(i == foe->creature));
+    }
+    s_home_from = NULL;
     /* Without an actor, a shared rank/kind cannot identify the species. Do
      * not turn a missing model into the last registered creature's kill. */
     g_FieldActorListHead = NULL; s_room = 263;

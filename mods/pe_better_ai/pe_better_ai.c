@@ -5,6 +5,7 @@
 #include "pe_game.h"
 #include "pe_hooks.h"
 #include "pe_mod_host.h"
+#include "pe_services.h"
 #include "pe_mod_menu.h"
 #include "pe_pages.h"
 #include "pe1/battle_runtime.h"
@@ -69,7 +70,10 @@ static int plant_script_shift(const FieldActor *actor, int room)
 static int regular_enemy_info(const FieldActor *actor, int *out_species)
 {
     const BattleEntity *entity = (const BattleEntity *)actor;
-    const int room = pe_room_number();
+    int room = pe_room_number();
+    unsigned model = entity->modelIndex;
+    const PeEnemyHomeApi *moved = (const PeEnemyHomeApi *)pe_service_get("enemy_home", 1);
+    if (moved) moved->home(room, actor->type_id, &room, &model);
     for (unsigned i = 0; i < sizeof s_attack_wait / sizeof s_attack_wait[0]; ++i) {
         const BattleEnemySlot *slot = &g_BattleEnemySlots[i];
         if (!slot->active || slot->combatant.hpAlive <= 0 ||
@@ -82,7 +86,7 @@ static int regular_enemy_info(const FieldActor *actor, int *out_species)
         int unambiguous = 1;
         for (unsigned j = 0; j < PE_CREATURE_KEYS; ++j) {
             const PeCreatureKey *key = &g_pe_creature_keys[j];
-            if (key->map != room || key->actor != entity->modelIndex)
+            if (key->map != room || key->actor != model)
                 continue;
             if (g_pe_creatures[key->creature].boss)
                 return -1;

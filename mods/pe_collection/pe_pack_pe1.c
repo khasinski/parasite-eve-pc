@@ -13,6 +13,8 @@
 
 #include "pe_collection.h"
 #include "pe_game.h"
+#include "pe_mod_host.h"
+#include "pe_services.h"
 #include "pe_collection_data.h"
 
 #define PE_KEY_MAX 48
@@ -72,9 +74,12 @@ static int pe_enemy_creature(int room, unsigned identity, const EnemyCombatant *
     for (entity = (const BattleEntity *)g_FieldActorListHead; entity; entity = entity->next) {
         if (entity->core != enemy) continue;
         int candidate = -1, ambiguous = 0;
+        unsigned model = entity->modelIndex;
+        const PeEnemyHomeApi *moved = (const PeEnemyHomeApi *)pe_service_get("enemy_home", 1);
+        if (moved) moved->home(room, ((const FieldActor *)entity)->type_id, &room, &model);
         for (i = 0; i < PE_CREATURE_KEYS; ++i) {
             const PeCreatureKey *k = &g_pe_creature_keys[i];
-            if (k->map != room || k->actor != entity->modelIndex) continue;
+            if (k->map != room || k->actor != model) continue;
             if (k->id == identity) return s_handle[k->creature];
             if (candidate < 0) candidate = s_handle[k->creature];
             else if (candidate != s_handle[k->creature]) ambiguous = 1;
