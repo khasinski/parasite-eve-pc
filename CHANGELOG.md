@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Optional **HD menu** (off by default): **F1 → HD menu** draws the Triangle menu's letters, icons and portraits in high resolution, smoothed or with the text redrawn. It is made from your disc's own pictures while the game runs. Needs an internal resolution of 2x or more.
+- For mod authors: a hook on the menu's draw list.
+
 ## 0.18.1-beta
 
 - Fixed Wayne's storage: weapons, armor and items can be moved in and out again. In 0.18 every transfer was refused.

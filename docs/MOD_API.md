@@ -120,6 +120,7 @@ behave. None is tied to one game:
 | `PE_HOOK_BP_PRICE` | A step on the Bonus Point screen | Change its price (100), or refuse it (0) |
 | `PE_HOOK_AMMO_POOL` | The game picks a weapon's ammo pool | Pick another of the nine pool records |
 | `PE_HOOK_WEAPON_SHOT` | A live round's flash and sound, then the effect on the enemies it hit, are about to be shown | Leave the effect or the sound out, for a weapon whose shot the mod draws itself |
+| `PE_HOOK_MENU_DRAW` | The menu has put this frame's packets in the draw list | Follow the list and link packets of your own into it |
 
 Two older hooks take more:
 

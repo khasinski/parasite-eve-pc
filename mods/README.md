@@ -9,7 +9,7 @@ cmake --build build-mods
 ```
 
 `PE_MOD_LIST` (CMake cache) picks the mods, by folder name. Default:
-`pe_qol;pe_rebalance;pe_economy;pe_rewards;pe_catalog;pe_shops;pe_collection;pe_wardrobe;pe_styles;pe_stacks;pe_warp;pe_quicksave;pe_cheats;pe_phone;pe_randomizer;pe_src_re1;pe_src_re2;pe_src_re3;pe_src_dc1;pe_import` (desktop builds add `pe_assets;pe_src_ff7;pe_src_glb;pe_lang;pe_fonts;pe_enemy_import`; add `pe_hello` for the example).
+`pe_qol;pe_rebalance;pe_economy;pe_rewards;pe_catalog;pe_shops;pe_collection;pe_wardrobe;pe_styles;pe_stacks;pe_warp;pe_quicksave;pe_cheats;pe_phone;pe_randomizer;pe_src_re1;pe_src_re2;pe_src_re3;pe_src_dc1;pe_import` (desktop builds add `pe_assets;pe_src_ff7;pe_src_glb;pe_lang;pe_fonts;pe_hd_menu;pe_enemy_import`; add `pe_hello` for the example).
 
 Two switches, so a modded build is safe to hand out:
 - **Build**: `PE_MODS` off (the default) leaves no mod code in the game at all.
@@ -65,6 +65,7 @@ mods/
   pe_collection/       Bestiary registry and menu (creature packs register here)
   pe_wardrobe/         Wardrobe registry, skins, Wardrobe menu (costume packs register here)
   pe_stacks/           stacked consumables (up to 99 per bag or storage slot), from the Pathogen Eve port
+  pe_hd_menu/          the Triangle menu's letters and icons in high resolution, made at run time
   pe_warp/             warp menu to story checkpoints, from the Pathogen Eve port
   pe_quicksave/        10 quick save slots in the game's own save format (F10 / F11 / F12)
   pe_cheats/           god mode, infinite ammo and PE, instant win, all PE powers

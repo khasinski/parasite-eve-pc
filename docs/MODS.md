@@ -153,6 +153,18 @@ The page has **God mode**, **Infinite ammo and PE**, **Win this battle**, **Lear
 and **Restore PE powers**. Every cheat is off until you choose it. While they are off, the mod
 changes nothing in the game.
 
+### HD menu
+
+Manage mods name: **HD menu**. Page: **F1 → HD menu**. Works with **All mods** off; desktop only.
+
+**Letters and icons** draws the Triangle menu and the name entry in high resolution:
+
+- **Original** (default): the game's own pixels.
+- **Smooth**: the game's own letters, icons and portraits with smooth edges.
+- **Redrawn**: the same icons, with the text and the stat labels written anew in the port's built-in font. Text it doesn't recognize (another font from **F1 → Font**, a language pack) is smoothed instead.
+
+Everything is made while the game runs, from the pictures on your disc; no artwork comes with the mod. It needs an internal resolution of 2x or more. The HP and PE display outside the menu stays as it is.
+
 ### Warp
 
 Manage mods name: **Warp**. Page: **F1 → Warp**.

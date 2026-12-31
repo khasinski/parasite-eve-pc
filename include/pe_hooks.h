@@ -153,6 +153,8 @@ typedef enum PeHookId {
                           * shown; a mod that draws a weapon's shot itself may hide the game's; appended */
     PE_HOOK_EFFECT_PICTURE, /* PeHookEffectPicture: a room's attack effect pictures were just put in place, or an
                           * effect asks where its own is */
+    PE_HOOK_MENU_DRAW,   /* PeHookMenuDraw: the menu has put this frame's packets in the draw list (its own, or
+                          * the scene's under it); a mod may link packets of its own in; appended, previous hook IDs unchanged */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -169,6 +171,11 @@ typedef struct PeHookEnemyAiDecision {
     unsigned decision_word; /* next script word, or native attack record for a defer */
     int x, z;              /* accepted coordinates for a waypoint */
 } PeHookEnemyAiDecision;
+
+typedef struct PeHookMenuDraw {
+    void *order;            /* RenderNativeTag *: the first entry the GPU reads; follow each address */
+    int buffer;             /* 0 or 1: which of the two lists; the other may still be drawing */
+} PeHookMenuDraw;
 
 typedef struct PeHookEnemyAttackReady {
     const void *actor;

@@ -56,11 +56,12 @@ static const char *pe_hook_name(int id);
 static int pe_owner_available(const char *mod_id) {
     return pe_save_owner_available(mod_id) && pe_extension_owner_available(mod_id);
 }
-/* Language packs and the font are the mods All mods doesn't hold back: a player who picks a
- * language or a font gets it with every gameplay mod still off. Their own Manage mods rows turn
- * them off, and with no language picked, or the Original font, the game's text stays as it is. */
+/* Language packs, the font and the HD menu are the mods All mods doesn't hold back: a player who
+ * picks one gets it with every gameplay mod still off. Their own Manage mods rows turn them off,
+ * and with no language picked, or the Original font and menu, the game looks as it always did. */
 static int pe_needs_master(const PeMod *mod) {
-    return strcmp(mod->id, "pe_lang") != 0 && strcmp(mod->id, "pe_fonts") != 0;
+    return strcmp(mod->id, "pe_lang") != 0 && strcmp(mod->id, "pe_fonts") != 0 &&
+           strcmp(mod->id, "pe_hd_menu") != 0;
 }
 
 static int pe_default_on(const PeMod *mod) {
@@ -251,6 +252,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_AMMO_POOL] = "ammo pool",
         [PE_HOOK_WEAPON_SHOT] = "weapon shot",
         [PE_HOOK_EFFECT_PICTURE] = "effect picture",
+        [PE_HOOK_MENU_DRAW] = "menu draw",
     };
     return id >= 0 && id < PE_HOOK_COUNT && names[id] ? names[id] : "?";
 }
