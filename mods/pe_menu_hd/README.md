@@ -83,15 +83,17 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **68 / 155 glyphs locked**, **87 pending**, across 1 locked
-main group (11 glyphs) and 11 locked subgroups (57 glyphs).
+Current lock status: **69 / 155 glyphs locked**, **86 pending**, across 1 locked
+main group (11 glyphs) and 12 locked subgroups (58 glyphs).
 
 Latest lock:
+- `01h_item_icons_0x1e_rework` — glyph `0x1E` Ammo/stack reuses the locked V3AI
+  cell unchanged in layout/lid/tray/stack/tile, with only subtle sharpening pass A
+  applied; alpha preserved. `01_item_icons` is now complete (0 pending).
 - `01g_item_icons_0x19_rework` — glyph `0x19` Gold object reworked as the superior
   tool glow: locked V3AI `0x0A` Tool wrench geometry/position used as the base,
   recolored gold with a balanced warm aura and top-left rim light, no sparkles
   (variant B minus 2 stars), standard 64×48 beige tile preserved.
-  `01_item_icons` now has 1 glyph pending: `0x1E`.
 - `01f_item_icons_0x05_rework` — glyph `0x05` Grenade-launcher replaced with the
   selected Boogu RG-6 straight-horizontal iteration #2. The gun-only sprite is
   transparent, neutral charcoal grayscale (zero blue), 64×32 (original SVG gun
