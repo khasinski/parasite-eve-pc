@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Bestiary's and Wardrobe's 3D model no longer blinks after turning it by hand, or disappears while paused, with Picture detail at 2x or higher.
 - Saving works again with stacked items when the save folder is on a drive without hard links, such as exFAT or FAT.
 - Quick save is refused during a battle. Loading such a save could skip a story fight, as with Eve on the opera stage.
 - The plates behind the icons stay visible in the menu when the bag is full.

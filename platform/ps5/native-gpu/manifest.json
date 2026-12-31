@@ -4190,7 +4190,7 @@
     },
     {
       "path": "mods/host/pe_model_stage.c",
-      "sha256": "454adb23ace0d13e76afe83c59e021eebe50553ff3b6701d0e90f285057292d6"
+      "sha256": "237bc9826611094884f45bd6902f0adc17fdf1d524b12bb38dd5bbc589d8d0a6"
     },
     {
       "path": "mods/host/pe_model_stage.h",
@@ -5226,7 +5226,7 @@
     },
     {
       "path": "mods/host/pe_preview_graphics.h",
-      "sha256": "b95bbead4301e96e6865611119fbf35c4968058b91b6856429500e4fa2ffc8f7"
+      "sha256": "9a3ffea97980eb4694b2e8d5b1f08f499a23a1d5aa569896e1ca4449a1b20d0d"
     },
     {
       "path": "mods/host/pe_preview_graphics.c",
@@ -5234,7 +5234,7 @@
     },
     {
       "path": "mods/host/pe_preview_gpu.c",
-      "sha256": "3cc005ee421e788c9506c97f1735b8d40d0f4af09bb45f17669ed64f7aedc275"
+      "sha256": "5f4c41cbdd9ff9877efc7372a46a4ea20266b964c65051164c016cf19746b783"
     },
     {
       "path": "mods/pe_shops/pe_ex_carryover.h",

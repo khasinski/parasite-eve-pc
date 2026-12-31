@@ -1965,6 +1965,30 @@ static void Host_ApplyVsync(SDL_Window *window) {
 #endif
 }
 
+#ifdef PE_MODS
+/* The model previews (Bestiary, Wardrobe) follow the renderer's picture detail. */
+static void Host_UpdatePreviewGraphics(SDL_Window *window) {
+    PePreviewGraphicsState pg;
+    memset(&pg, 0, sizeof pg);
+    pg.requested_scale = (uint32_t)(host_options.scale > 0 ? host_options.scale : 1);
+    pg.effective_scale = window ? (uint32_t)Psyz_VideoGetInternalResolution() : pg.requested_scale;
+    if (host_options.model_filtering) pg.model_flags |= PE_PREVIEW_GFX_FILTERING;
+    if (host_options.antialiasing) pg.model_flags |= PE_PREVIEW_GFX_ANTIALIASING;
+    if (host_options.geometry_correction) pg.model_flags |= PE_PREVIEW_GFX_GEOM_CORRECT;
+    if (host_options.dynamic_lighting) pg.model_flags |= PE_PREVIEW_GFX_DYNAMIC_LIGHT;
+#ifdef PE_PS5_GPU_NATIVE
+    if (host_options.hd_models) pg.model_flags |= PE_PREVIEW_GFX_HD_TEXTURES;
+#endif
+    if (host_options.scale <= 1 && !host_options.model_filtering &&
+        !host_options.antialiasing && !host_options.geometry_correction &&
+        !host_options.dynamic_lighting) {
+        pg.model_flags |= PE_PREVIEW_GFX_CLASSIC;
+    }
+    pg.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
+    pe_preview_graphics_update(&pg);
+}
+#endif
+
 static void Host_ApplyOptions(SDL_Window *window) {
 #ifdef PE_PS5_GPU_NATIVE
     Psyz_VideoSetShutdownCallback(Host_NativeApplicationShutdown);
@@ -2011,26 +2035,7 @@ static void Host_ApplyOptions(SDL_Window *window) {
         host_options.effect_geometry_correction = Psyz_VideoGetEffectGeometryCorrection();
     }
 #ifdef PE_MODS
-    {
-        PePreviewGraphicsState pg;
-        memset(&pg, 0, sizeof pg);
-        pg.requested_scale = (uint32_t)(host_options.scale > 0 ? host_options.scale : 1);
-        pg.effective_scale = window ? (uint32_t)Psyz_VideoGetInternalResolution() : pg.requested_scale;
-        if (host_options.model_filtering) pg.model_flags |= PE_PREVIEW_GFX_FILTERING;
-        if (host_options.antialiasing) pg.model_flags |= PE_PREVIEW_GFX_ANTIALIASING;
-        if (host_options.geometry_correction) pg.model_flags |= PE_PREVIEW_GFX_GEOM_CORRECT;
-        if (host_options.dynamic_lighting) pg.model_flags |= PE_PREVIEW_GFX_DYNAMIC_LIGHT;
-#ifdef PE_PS5_GPU_NATIVE
-        if (host_options.hd_models) pg.model_flags |= PE_PREVIEW_GFX_HD_TEXTURES;
-#endif
-        if (host_options.scale <= 1 && !host_options.model_filtering &&
-            !host_options.antialiasing && !host_options.geometry_correction &&
-            !host_options.dynamic_lighting) {
-            pg.model_flags |= PE_PREVIEW_GFX_CLASSIC;
-        }
-        pg.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
-        pe_preview_graphics_update(&pg);
-    }
+    Host_UpdatePreviewGraphics(window);
 #endif
     Psyz_VideoSetWidescreen(host_options.widescreen != 0);
     Host_ApplyVsync(window);
@@ -6066,6 +6071,12 @@ images_ready:;
         Host_ApplyOptions(window);
         Host_SaveOptions();
     }
+#ifdef PE_MODS
+    else if (Psyz_GetWindow_SDL3()) {   /* --headless-gpu: draw the previews as a player sees them */
+        host_options.scale = internal_resolution;
+        Host_UpdatePreviewGraphics(Psyz_GetWindow_SDL3());
+    }
+#endif
     mode = 0;
 
     for (;;) {

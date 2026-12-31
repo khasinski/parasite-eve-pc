@@ -102,6 +102,12 @@ static int ensure_slot_resources(PeGpuPreviewSlot *sl, int tw, int th) {
     return 1;
 }
 
+/* Into the buffer the game is about to draw this frame, under its menus. */
+static int blit_slot(const PeGpuPreviewSlot *sl, int x, int y, int w, int h, int linear_filter) {
+    const int vram_y = g_RenderDrawEnvArray[g_ActiveDrawSlot].clip.y + y;   /* its band: 0 or 224 */
+    return Psyz_BlitToScaledVram_SDL3GPU(sl->tex, 0, 0, sl->tex_w, sl->tex_h, x, vram_y, w, h, linear_filter != 0);
+}
+
 static int gpu_present(int slot, int x, int y, int w, int h,
                        int tw, int th, const uint8_t *rgba, uint32_t box_rgb, int linear_filter) {
     PeGpuPreviewSlot *sl;
@@ -112,7 +118,6 @@ static int gpu_present(int slot, int x, int y, int w, int h,
     SDL_GPUCopyPass *copy;
     SDL_GPUTextureTransferInfo src_info;
     SDL_GPUTextureRegion dst_reg;
-    int vram_y;
 
     if (!gpu_available() || slot < 0 || slot >= PE_PRESENT_SLOTS || !rgba) return 0;
     sl = &s_slots[slot];
@@ -147,13 +152,15 @@ static int gpu_present(int slot, int x, int y, int w, int h,
     SDL_EndGPUCopyPass(copy);
     if (!SDL_SubmitGPUCommandBuffer(cmd)) return 0;
 
-    /* Target the active draw environment's VRAM band (0 or 224). */
-    vram_y = g_RenderDrawEnvArray[g_ActiveDrawSlot].clip.y + y;
-    if (!Psyz_BlitToScaledVram_SDL3GPU(sl->tex, 0, 0, tw, th, x, vram_y, w, h, linear_filter != 0)) {
-        return 0;
-    }
+    if (!blit_slot(sl, x, y, w, h, linear_filter)) return 0;
     sl->active = 1;
     return 1;
+}
+
+static int gpu_repeat(int slot, int x, int y, int w, int h, int linear_filter) {
+    if (!gpu_available() || slot < 0 || slot >= PE_PRESENT_SLOTS) return 0;
+    if (!s_slots[slot].active || !s_slots[slot].tex) return 0;   /* hidden, or the device was lost */
+    return blit_slot(&s_slots[slot], x, y, w, h, linear_filter);
 }
 
 static void gpu_hide(int slot) {
@@ -165,6 +172,7 @@ static void gpu_hide(int slot) {
 static const PePreviewBackend s_gpu_backend = {
     gpu_available,
     gpu_present,
+    gpu_repeat,
     gpu_hide
 };
 
