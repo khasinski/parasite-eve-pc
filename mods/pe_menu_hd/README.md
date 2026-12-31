@@ -83,15 +83,17 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **89 / 155 glyphs locked**, **66 pending**, across 1 locked
-main group (11 glyphs) and 21 locked subgroups (78 glyphs).
+Current lock status: **94 / 155 glyphs locked**, **61 pending**, across 1 locked
+main group (11 glyphs) and 22 locked subgroups (83 glyphs).
 
 Latest lock:
+- `05a_directional_arrows_v3ai` — glyphs `0x22`, `0x4A`, `0x4B`, `0x4D`,
+  `0x4E` approved as V3AI unchanged. `05_directional_arrows` now has 1 pending
+  (`0x7B` screen-adjust arrow).
 - `03i_gun_effects_0x32_0x33_steal_rework` — glyphs `0x32` Steal, half attack
   and `0x33` Steal on Attack: `0x32` kept V3AI unchanged; the exact V3AI `0x32`
   green bag was reused on `0x33` (left region `x4..39` spliced, `0x33` burst,
-  sword and right plate unchanged). `03_equipment_effect_badges` is now complete
-  (0 pending).
+  sword and right plate unchanged). `03_equipment_effect_badges` complete.
 - `03h_armor_effects_active_time_rework` — glyphs `0x43` Slower Active Time and
   `0x44` PE Burden Down unified on the standard locked badge plate: `0x43` keeps
   the Boogu V1 half-arrow + outer gauge and V3AI inner bar, with Boogu V3 AT
