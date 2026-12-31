@@ -83,13 +83,17 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **94 / 155 glyphs locked**, **61 pending**, across 1 locked
-main group (11 glyphs) and 22 locked subgroups (83 glyphs).
+Current lock status: **95 / 155 glyphs locked**, **60 pending**, across 1 locked
+main group (11 glyphs) and 23 locked subgroups (84 glyphs).
 
 Latest lock:
+- `05b_directional_arrow_0x7b_rework` — glyph `0x7B` screen-adjust up/down
+  triangle arrow reworked with the Qwen-Image-2.1 V3 smooth HD redraw (clean
+  chevron roof + complete centered gold triangle) plus a final halo-free
+  defringe matte pass at the original footprint. `05_directional_arrows` is now
+  complete (0 pending).
 - `05a_directional_arrows_v3ai` — glyphs `0x22`, `0x4A`, `0x4B`, `0x4D`,
-  `0x4E` approved as V3AI unchanged. `05_directional_arrows` now has 1 pending
-  (`0x7B` screen-adjust arrow).
+  `0x4E` approved as V3AI unchanged.
 - `03i_gun_effects_0x32_0x33_steal_rework` — glyphs `0x32` Steal, half attack
   and `0x33` Steal on Attack: `0x32` kept V3AI unchanged; the exact V3AI `0x32`
   green bag was reused on `0x33` (left region `x4..39` spliced, `0x33` burst,
