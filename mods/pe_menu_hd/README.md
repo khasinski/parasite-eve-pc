@@ -83,14 +83,20 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **85 / 155 glyphs locked**, **70 pending**, across 1 locked
-main group (11 glyphs) and 19 locked subgroups (74 glyphs).
+Current lock status: **87 / 155 glyphs locked**, **68 pending**, across 1 locked
+main group (11 glyphs) and 20 locked subgroups (76 glyphs).
 
 Latest lock:
+- `03h_armor_effects_active_time_rework` — glyphs `0x43` Slower Active Time and
+  `0x44` PE Burden Down unified on the standard locked badge plate: `0x43` keeps
+  the Boogu V1 half-arrow + outer gauge and V3AI inner bar, with Boogu V3 AT
+  given a girthy dark outline and moved to the outer edge (`x4..48, y9..42`);
+  `0x44` keeps the full PE outline and reuses the new `0x43` rounded bar design
+  recolored to the `0x44` green/red/purple palette (Boogu V2). The V3AI `0x44`
+  orange arrow is applied to both. `03_equipment_effect_badges` now has 2 pending.
 - `03g_armor_effects_bag_rework` — glyphs `0x3E`, `0x3F`, `0x40` Bag +1/+2/+4
   reworked with Boogu Variant 2 bolder dark-outline `+`/numbers plus unified
-  size/color pass and 0x40 crate applied to 0x3E/0x3F. `03_equipment_effect_badges`
-  now has 4 pending.
+  size/color pass and 0x40 crate applied to 0x3E/0x3F.
 - `03f_armor_effect_0x3a_rework` — glyph `0x3A` Less Stolen reworked with Boogu
   Variant 2 smooth HD `STEAL` lettering and proper evenly spaced letters, retaining
   gold/yellow + dark red palette; prohibition symbol and badge plate unchanged.
