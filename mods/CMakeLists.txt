@@ -352,6 +352,11 @@ target_compile_definitions(pe-mods PRIVATE __psyz PE_COMBAT_PRESETS=1)
 # Native plugins (mods/host/pe_plugin.h): desktops only. PS5, Android and iOS builds load no code from files.
 if(NOT (PE_PS5_GAME OR PE_PS5_PLUGINS OR ANDROID OR IOS OR EMSCRIPTEN))
     target_compile_definitions(pe-mods PRIVATE PE_NATIVE_PLUGINS=1)
+    if(PE_DESKTOP_MOD_DOWNLOADS AND TARGET pe_download_deps)
+        target_sources(pe-mods PRIVATE host/pe_plugin_updater.c)
+        target_link_libraries(pe-mods PRIVATE pe_download_deps)
+        target_compile_definitions(pe-mods PRIVATE PE_PLUGIN_UPDATER=1)
+    endif()
 endif()
 if(PE_MELEE_PROTOTYPE)
     target_compile_definitions(pe-mods PRIVATE PE_MELEE_PROTOTYPE=1)
@@ -461,6 +466,15 @@ if(BUILD_TESTING)
 
     # Native plugins: a made-up plugin built five ways, loaded by the host with the native mods row off and on.
     if(NOT (PE_PS5_GAME OR PE_PS5_PLUGINS OR ANDROID OR IOS OR EMSCRIPTEN))
+        if(PE_DESKTOP_MOD_DOWNLOADS AND TARGET pe_download_deps)
+            add_executable(test-mod-plugin-updater ${PROJECT_SOURCE_DIR}/tests/pe_mod_plugin_updater_test.c
+                host/pe_plugin_updater.c import/core/pe_imp_sha256.c)
+            target_include_directories(test-mod-plugin-updater PRIVATE ${PROJECT_SOURCE_DIR}/include host import/core)
+            target_compile_definitions(test-mod-plugin-updater PRIVATE __psyz PE_MODS=1)
+            target_compile_options(test-mod-plugin-updater PRIVATE $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+            target_link_libraries(test-mod-plugin-updater PRIVATE psyz pe_download_deps)
+            add_test(NAME mod-plugin-updater COMMAND test-mod-plugin-updater ${CMAKE_CURRENT_BINARY_DIR})
+        endif()
         set(pe_test_plugins)
         foreach(variant good NEEDS_MISSING TOO_NEW CLASH REFUSES)
             string(TOLOWER ${variant} lower)
@@ -642,7 +656,9 @@ if(BUILD_TESTING AND "pe_stacks" IN_LIST PE_MOD_LIST)
         "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-tune-up PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-tune-up PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-tune-up PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-tune-up PRIVATE pe_download_json pe_download_zip)
     endif()
     add_test(NAME mod-tune-up COMMAND test-mod-tune-up "${CMAKE_CURRENT_BINARY_DIR}/tune-up-evidence")
@@ -665,7 +681,9 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-rooms PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-rooms PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-randomizer-rooms PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-randomizer-rooms PRIVATE pe_download_json pe_download_zip)
     endif()
     # Second file: the randomizer's spot table against the walk (sites, and the GiveItems it leaves alone).
@@ -691,7 +709,9 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-exits PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-exits PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-randomizer-exits PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-randomizer-exits PRIVATE pe_download_json pe_download_zip)
     endif()
     add_test(NAME mod-randomizer-exits COMMAND test-mod-randomizer-exits
@@ -715,7 +735,9 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer ${CMAKE_CURRENT_SOURCE_DIR}/host "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-models PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-models PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-randomizer-models PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-randomizer-models PRIVATE pe_download_json pe_download_zip)
     endif()
     add_test(NAME mod-randomizer-models COMMAND test-mod-randomizer-models
@@ -738,7 +760,9 @@ if(BUILD_TESTING AND "pe_randomizer" IN_LIST PE_MOD_LIST)
         ${CMAKE_CURRENT_SOURCE_DIR}/pe_randomizer "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
     target_compile_definitions(test-mod-randomizer-run PRIVATE __psyz PE_MODS=1)
     target_link_libraries(test-mod-randomizer-run PRIVATE psyz)
-    if(TARGET pe_download_json AND TARGET pe_download_zip)   # the wardrobe's pack reader, started with the mods
+    if(TARGET pe_download_deps)   # the wardrobe's pack reader and mod updater, started with the mods
+        target_link_libraries(test-mod-randomizer-run PRIVATE pe_download_deps)
+    elseif(TARGET pe_download_json AND TARGET pe_download_zip)
         target_link_libraries(test-mod-randomizer-run PRIVATE pe_download_json pe_download_zip)
     endif()
     # Without a runs file: every room once at V0x4a = 0. mods/pe_randomizer/tools/runlist.py writes a

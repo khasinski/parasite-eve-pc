@@ -10,6 +10,9 @@
 #include "pe_mod_menu.h"
 #include "pe_plugin.h"
 #include "pe_save.h"
+#if PE_PLUGIN_UPDATER
+#include "pe_plugin_updater.h"
+#endif
 
 #ifndef PE_NATIVE_PLUGINS
 #define PE_NATIVE_PLUGINS 0             /* set by mods/CMakeLists.txt on desktops */
@@ -106,12 +109,18 @@ const PeMod *const *pe_plugins_mods(const PeMod *const *builtin) {
     while (builtin && builtin[count] && count < PE_MOD_MAX_MODS) s_list[count] = builtin[count], count++;
     s_list[count] = NULL;
 #if PE_NATIVE_PLUGINS
+#if PE_PLUGIN_UPDATER
+    pe_plugin_updater_apply_pending();
+#endif
     pe_menu_begin(PE_MENU_MANAGE);
     pe_menu_register_toggle_key(0, "mods.native", "Allow native mods",
                                 "Loads the mods in the mods folder that are programs (" PLUGIN_FILES "), at the next start. "
                                 "They can do anything on your computer: only turn this on for mods you trust.",
                                 &s_allow, NULL);
     pe_menu_begin(0);
+#if PE_PLUGIN_UPDATER
+    if (pe_mod_interactive()) pe_plugin_updater_register_menu();
+#endif
     char dir[1024], path[1400], why[256];
     int files = 0;
     if (pe_mod_path(dir, sizeof dir, "mods")) return s_list;
