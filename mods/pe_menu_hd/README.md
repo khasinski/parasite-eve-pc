@@ -83,10 +83,14 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **72 / 155 glyphs locked**, **83 pending**, across 1 locked
-main group (11 glyphs) and 13 locked subgroups (61 glyphs).
+Current lock status: **73 / 155 glyphs locked**, **82 pending**, across 1 locked
+main group (11 glyphs) and 14 locked subgroups (62 glyphs).
 
 Latest lock:
+- `03b_gun_effect_0x29_rework` — glyph `0x29` Burst Spray reworked: kept the V3AI
+  yellow blast asset at exact scale/position, replaced the non-conforming thick
+  picture-frame box with the standard locked Group 03 badge plate
+  (`bg_badge_plate_hd_128x48`). `03_equipment_effect_badges` now has 16 pending.
 - `02a_ammo_markers_v3ai` — glyphs `0x1F`, `0x20`, `0x21` (normal, rocket and
   special/Maeda ammo markers) approved as V3AI unchanged; transparent 64×20 cells.
   `02_ammo_markers` is now complete (0 pending).
