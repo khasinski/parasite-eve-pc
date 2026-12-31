@@ -83,15 +83,17 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **74 / 155 glyphs locked**, **81 pending**, across 1 locked
-main group (11 glyphs) and 15 locked subgroups (63 glyphs).
+Current lock status: **80 / 155 glyphs locked**, **75 pending**, across 1 locked
+main group (11 glyphs) and 16 locked subgroups (69 glyphs).
 
 Latest lock:
+- `03d_armor_effect_badges_v3ai` — armor effect badges `0x37`, `0x38`, `0x3B`,
+  `0x3C`, `0x3D`, `0x41` approved as V3AI unchanged. `03_equipment_effect_badges`
+  now has 9 pending.
 - `03c_gun_effect_0x30_rework` — glyph `0x30` Counterattack reworked with the
   Qwen-Image-2.1 v1 smooth HD arrow design: anti-aliased gold/orange left-pointing
   arrow + smooth blue stepped shadow tail from the isolated original SVG arrow
   base, composited on the standard badge plate with the locked unified red flash.
-  `03_equipment_effect_badges` now has 15 pending.
 - `03b_gun_effect_0x29_rework` — glyph `0x29` Burst Spray reworked: kept the V3AI
   yellow blast asset at exact scale/position, replaced the non-conforming thick
   picture-frame box with the standard locked Group 03 badge plate
