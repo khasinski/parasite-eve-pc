@@ -76,6 +76,23 @@ pe_menu_hd: HD menu atlas active: tpage 0007, CLUT rows 34-253
   portrait keep their backgrounds).
 - CLUT rows 34 and 227–253 are embedded in the page and are never drawn as texture.
 
+## Locked HD asset subsets
+
+Approved HD remaster subsets are kept locally under
+`extracted_assets/menu_atlas_from_disc/menu_hd/v4_locked/` (excluded from git;
+do not publish game-derived artwork). The authoritative ledger is
+`v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
+
+Current lock status: **67 / 155 glyphs locked**, **88 pending**, across 1 locked
+main group (11 glyphs) and 10 locked subgroups (56 glyphs).
+
+Latest lock:
+- `01f_item_icons_0x05_rework` — glyph `0x05` Grenade-launcher replaced with the
+  selected Boogu RG-6 straight-horizontal iteration #2. The gun-only sprite is
+  transparent, neutral charcoal grayscale (zero blue), 64×32 (original SVG gun
+  bbox 16×8 ×4), centered on the standard 64×48 beige item tile at `(0,8)`.
+  `01_item_icons` now has 2 glyphs pending: `0x19`, `0x1E`.
+
 ## Compatibility
 
 - When both **HD HUD** and **HD Menu Atlas** are enabled, the renderer keeps one HD
