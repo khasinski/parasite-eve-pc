@@ -1381,6 +1381,17 @@ int main(int argc, char **argv) {
     kGraphics[intro_row].set(0);
     assert(!host_options.skip_intro && !g_BootSkipIntro);
 
+    const int focus_row = intro_row - 1;
+    assert(kGraphics[focus_row].get == GetPauseUnfocused && kGraphics[focus_row].get() == 1);
+    kGraphics[focus_row].set(0);
+    assert(host_options.pause_unfocused == 0 && Host_SaveOptions());
+    host_options.pause_unfocused = 1;
+    Host_LoadOptions(host_options.user_file);
+    assert(kGraphics[focus_row].get() == 0);
+    assert(!Host_ParseOptionValue("game", "pause_unfocused", invalid_effect));
+    kGraphics[focus_row].set(1);
+    assert(host_options.pause_unfocused == 1);
+
     assert(kGraphics[0].get == GetScale && kGraphics[0].count == 5);
     const unsigned expected_scales[5] = {1, 2, 4, 6, 8};
     for (int i = 0; i < 5; ++i) {
@@ -1437,6 +1448,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "host-settings: audio initialized; testing focus pause\n");
     assert(SetRCnt(0xf2000002, 65535, 0));
 
+    long counter_before;
     SDL_Window *focus = SDL_CreateWindow("focus fixture", 320, 240, SDL_WINDOW_HIDDEN);
     assert(focus);
     SDL_Thread *focus_thread = SDL_CreateThread(DriveFocus, "focus pause", focus);
@@ -1453,6 +1465,20 @@ int main(int argc, char **argv) {
     SDL_WaitThread(focus_thread, NULL);
     assert(Psyz_AudioIsPaused());
     Psyz_AudioUnpause();
+
+    /* Pause in background off: the loss returns at once, clock and sound run on. */
+    assert(host_options.pause_unfocused == 1);
+    host_options.pause_unfocused = 0;
+    counter_before = GetRCnt(0xf2000002);
+    assert(!Host_FocusLost(focus) && !Psyz_AudioIsPaused());
+    SDL_Delay(90);
+    assert(GetRCnt(0xf2000002) != counter_before);
+    host_options.pause_unfocused = 1;
+    focus_thread = SDL_CreateThread(DriveFocus, "focus pause setting", focus);
+    assert(focus_thread);
+    assert(Host_FocusLost(focus));
+    SDL_WaitThread(focus_thread, NULL);
+    assert(!Psyz_AudioIsPaused());
     SDL_DestroyWindow(focus);
     fprintf(stderr, "host-settings: paused audio focus pause passed; opening settings\n");
 

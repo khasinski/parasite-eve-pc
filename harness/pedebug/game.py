@@ -97,7 +97,7 @@ def ppm_to_png(ppm: Path, png: Path) -> None:
 class Session:
     def __init__(self, exe, run_dir, cards=None, cards2=None, mods_ini="Manage mods/All mods=1\n",
                  disc1=None, disc2=None, frame_limit=2_000_000, log=print, extra_args=(),
-                 extra_files=None, env=None):
+                 extra_files=None, env=None, gpu=False):
         if disc1 is None or disc2 is None:
             d1, d2 = _default_discs()
             disc1, disc2 = disc1 or d1, disc2 or d2
@@ -129,7 +129,8 @@ class Session:
         self.started = time.time()
         from .control import EventLog
         self.events = EventLog(self)
-        args = [str(self.exe), "--disc", disc1, "--disc2", disc2, "--headless",
+        args = [str(self.exe), "--disc", disc1, "--disc2", disc2,
+                "--headless-gpu" if gpu else "--headless",   # gpu: the real renderer, in a hidden window
                 "--frame-limit", str(frame_limit), "--control-at", "1", "--dump-frame", str(self.frame_ppm),
                 "--pad-at", "1:0"] + list(extra_args)   # control buttons reach the pad only with a pad event
         self.stderr = open(self.dir / "stderr.txt", "w")

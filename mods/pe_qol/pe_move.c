@@ -224,7 +224,7 @@ void pe_move_register(const char *mod_id) {
 
     pe_hook_add(PE_HOOK_FRAME, pe_on_run_frame, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_FRAME, pe_on_interact_frame, NULL, PE_PRIORITY_NORMAL, mod_id);
-    /* Always run is the one feature that goes on while the randomizer runs alone. */
+    /* Always run is the one feature that goes on while another mod runs alone. */
     pe_hook_add_beside(PE_HOOK_PAD_READ, pe_on_pad_read, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add_beside(PE_HOOK_PAD_MAP, pe_on_pad_map, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_ACTOR_STEP, pe_on_actor_step, NULL, PE_PRIORITY_NORMAL, mod_id);

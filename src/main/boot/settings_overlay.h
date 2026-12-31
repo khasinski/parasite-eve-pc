@@ -313,6 +313,8 @@ ACCESSORS(Vsync, ClampIndex(host_options.vsync, COUNT_OF(kVsyncNames)),
           host_options.vsync = i)
 ACCESSORS(SkipIntro, host_options.skip_intro != 0,
           g_BootSkipIntro = host_options.skip_intro = i)
+ACCESSORS(PauseUnfocused, host_options.pause_unfocused != 0,
+          host_options.pause_unfocused = i)
 #endif
 static const char *const kFrameRateNames[]={"30 Hz (original)","60 Hz (interpolated)"};
 ACCESSORS(FrameInterpolation,host_options.frame_interpolation!=0,
@@ -388,6 +390,8 @@ static const OverlaySetting kGraphics[] = {
             kSwitchNames, EffectGeometryCorrection),
     SETTING("VSync", "Auto uses display sync at 60 Hz and the frame limiter otherwise. On always syncs to the display; Off may tear. Game speed is unchanged.",
             kVsyncNames, Vsync),
+    SETTING("Pause in background", "Pause the game and its sound while you use another window. Off keeps it running; keys and buttons still reach the game only while its window is selected.",
+            kSwitchNames, PauseUnfocused),
     SETTING("Skip intro", "Start at the title screen, without the publisher logo and the opening movie. The movie still plays when the title is left idle.",
             kSwitchNames, SkipIntro),
 #endif

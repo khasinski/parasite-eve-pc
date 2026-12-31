@@ -123,12 +123,15 @@ void pe_stage_draw(PeModelStage *s) {
     if (s->model) s->model = pe_model_load(&s->source);   /* the cache may have moved it; a hit is cheap */
     has_model = s->model != NULL;
 
-    /* Stationary-frame cache: skip render and presenter upload when nothing changed. */
+    /* Stationary-frame cache: skip render and presenter upload when nothing changed. The CPU
+     * presenter pastes its picture every frame by itself; the GPU one is told to. */
     if (s->cache_valid && (s->shown || s->gpu_shown) &&
         s->cache_x == x && s->cache_y == y && s->cache_w == w && s->cache_h == h &&
         s->cache_yaw == s->yaw && s->cache_frame == frame && s->cache_anim == s->anim &&
         s->cache_silhouette == s->silhouette && s->cache_fullscreen == s->fullscreen &&
-        s->cache_has_model == has_model && s->cache_gfx_rev == gfx.revision) {
+        s->cache_has_model == has_model && s->cache_gfx_rev == gfx.revision &&
+        (!s->gpu_shown || (gpu && gpu->repeat &&
+                           gpu->repeat(s->slot, x, y, w, h, (gfx.model_flags & PE_PREVIEW_GFX_FILTERING) != 0)))) {
         ++s->cache_hits;
         if (has_model && !s->paused) {
             if (!s->manual) s->yaw = (s->yaw + PE_TURN_AUTO) & 4095;

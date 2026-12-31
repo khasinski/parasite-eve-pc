@@ -64,8 +64,8 @@ The in-game downloader manages its own version and integrity checks.
 2. Turn on **All mods**. It is off by default.
 3. Restart the game.
 
-While **All mods** is off, no mod runs and the game plays as the original. The one exception is
-**Language packs**: a language you picked still applies.
+While **All mods** is off, no mod runs and the game plays as the original. The exceptions are
+**Language packs**, **Font** and **HD menu**: what you picked there still applies.
 
 Under **All mods** there is one switch for each mod, and every one is on by default. A mod turned
 off doesn't start, and neither do the mods that need it. Changes in Manage mods apply the next time
@@ -75,6 +75,29 @@ On Windows, Linux and macOS, **Allow native mods** is also on this page. It is o
 When it's on, the game also loads mods that come as programs (`.dll`, `.so` or `.dylib` files in the
 `mods` folder). Those can do anything on your computer, so turn it on only for mods you trust. See
 [native plugins](NATIVE_PLUGINS.md).
+
+### Install and update mods
+
+On desktop builds with mod downloads enabled, open **F1 → Manage mods → Install & update**.
+PE starts with no source selected and remembers the last URL you chose.
+
+1. Copy a GitHub repository URL or a direct HTTPS link to a ZIP or .pemod file.
+   Choose **Paste mod URL** to check it. For a GitHub repository, PE looks at the latest
+   release and prefers a ZIP ending in -windows.zip, -macos.zip, -linux.zip or -linux-arm64.zip
+   for your platform. If several packages match, paste the exact download link.
+2. Compare **Installed** and **Available**. GitHub repositories show release tags. Direct links
+   show the first 16 characters of the SHA-256 checksum. Use **Check for updates** to refresh.
+   **Check at startup** is off by default.
+3. Choose **Install / Update** and confirm. PE compares the download with SHA256SUMS
+   in the release or beside the linked file. This shows that the download is intact, not who made
+   the mod or what it does, so only install mods you trust. PE asks before enabling mods.
+4. Restart PE to apply the changes. An update also removes files the new release no longer has,
+   unless another installed mod uses them. To remove a mod installed through this menu, select its
+   source, choose **Uninstall mod**, confirm and restart. PE removes the recorded files, except
+   those another installed mod uses.
+
+PE refuses a mod with native code (`.dll`, `.so` or `.dylib` files). Copy those into the `mods` folder
+by hand. It also refuses a mod if one of its files is already in `mods` and didn't come from that mod.
 
 Some rows are marked "press twice", such as **Buy** and **Dismantle**. The first press asks, the
 second press does it. Rows on **F1 → PE Enhancements → Debug** are tuning and test tools. They
@@ -153,6 +176,18 @@ Manage mods name: **Cheats**. Page: **F1 → Cheats**.
 The page has **God mode**, **Infinite ammo and PE**, **Win this battle**, **Learn all PE powers**
 and **Restore PE powers**. Every cheat is off until you choose it. While they are off, the mod
 changes nothing in the game.
+
+### HD menu
+
+Manage mods name: **HD menu**. Page: **F1 → HD menu**. Works with **All mods** off; desktop only.
+
+**Letters and icons** draws the Triangle menu and the name entry in high resolution:
+
+- **Original** (default): the game's own pixels.
+- **Smooth**: the game's own letters, icons and portraits with smooth edges.
+- **Redrawn**: the same icons, with the text and the stat labels written anew in the port's built-in font. Text it doesn't recognize (another font from **F1 → Font**, a language pack) is smoothed instead.
+
+Everything is made while the game runs, from the pictures on your disc; no artwork comes with the mod. It needs an internal resolution of 2x or more. The HP and PE display outside the menu stays as it is.
 
 ### Warp
 

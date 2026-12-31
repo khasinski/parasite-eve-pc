@@ -198,6 +198,7 @@ static struct {
     /* 1: the speed binding switches the speed-up on and off instead of holding it */
     int speed_toggle;
     int skip_intro; /* start at the title: no publisher logo, no opening movie */
+    int pause_unfocused; /* 1: pause the game and its sound while another window has the focus */
     unsigned analog_run_threshold;
     /* 16 pad buttons, then speed hold and screenshot capture (unbound by default) */
     int keys[21];
@@ -1203,6 +1204,11 @@ static int Host_ParseOptionValue(const char *section, const char *key, char *val
             return 0;
         }
         host_options.skip_intro = v;
+    } else if (!strcmp(section, "game") && !strcmp(key, "pause_unfocused")) {
+        if (v > 1) {
+            return 0;
+        }
+        host_options.pause_unfocused = v;
     } else if (!strcmp(section, "keyboard") || !strcmp(section, "controller")) {
         for (unsigned i = 0; i < HOST_BINDING_COUNT; ++i) {
             if (!strcmp(key, host_button_names[i])) {
@@ -1338,7 +1344,8 @@ static int Host_SaveOptions(void) {
         "[game]\n"
         "speed = %u\n"
         "speed_toggle = %s\n"
-        "skip_intro = %s\n\n"
+        "skip_intro = %s\n"
+        "pause_unfocused = %s\n\n"
         "[controls]\n"
         "field_run_threshold = %u\n\n"
         "[discs]\n"
@@ -1362,6 +1369,7 @@ static int Host_SaveOptions(void) {
         host_options.speed_factor,
         host_options.speed_toggle ? "true" : "false",
         host_options.skip_intro ? "true" : "false",
+        host_options.pause_unfocused ? "true" : "false",
         host_options.analog_run_threshold
     );
     Host_WriteString(file, host_options.discs[0]);
@@ -1817,6 +1825,7 @@ static void Host_InitOptions(int enabled) {
     host_options.speed_factor = 2;
     host_options.speed_toggle = 0;
     host_options.skip_intro = 0;
+    host_options.pause_unfocused = 1;
     host_options.analog_run_threshold = 85;
     host_options.screenshot_auto_upload = 1;
     host_options.screenshot_upload_url[0] = '\0';
@@ -1965,6 +1974,30 @@ static void Host_ApplyVsync(SDL_Window *window) {
 #endif
 }
 
+#ifdef PE_MODS
+/* The model previews (Bestiary, Wardrobe) follow the renderer's picture detail. */
+static void Host_UpdatePreviewGraphics(SDL_Window *window) {
+    PePreviewGraphicsState pg;
+    memset(&pg, 0, sizeof pg);
+    pg.requested_scale = (uint32_t)(host_options.scale > 0 ? host_options.scale : 1);
+    pg.effective_scale = window ? (uint32_t)Psyz_VideoGetInternalResolution() : pg.requested_scale;
+    if (host_options.model_filtering) pg.model_flags |= PE_PREVIEW_GFX_FILTERING;
+    if (host_options.antialiasing) pg.model_flags |= PE_PREVIEW_GFX_ANTIALIASING;
+    if (host_options.geometry_correction) pg.model_flags |= PE_PREVIEW_GFX_GEOM_CORRECT;
+    if (host_options.dynamic_lighting) pg.model_flags |= PE_PREVIEW_GFX_DYNAMIC_LIGHT;
+#ifdef PE_PS5_GPU_NATIVE
+    if (host_options.hd_models) pg.model_flags |= PE_PREVIEW_GFX_HD_TEXTURES;
+#endif
+    if (host_options.scale <= 1 && !host_options.model_filtering &&
+        !host_options.antialiasing && !host_options.geometry_correction &&
+        !host_options.dynamic_lighting) {
+        pg.model_flags |= PE_PREVIEW_GFX_CLASSIC;
+    }
+    pg.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
+    pe_preview_graphics_update(&pg);
+}
+#endif
+
 static void Host_ApplyOptions(SDL_Window *window) {
 #ifdef PE_PS5_GPU_NATIVE
     Psyz_VideoSetShutdownCallback(Host_NativeApplicationShutdown);
@@ -2011,26 +2044,7 @@ static void Host_ApplyOptions(SDL_Window *window) {
         host_options.effect_geometry_correction = Psyz_VideoGetEffectGeometryCorrection();
     }
 #ifdef PE_MODS
-    {
-        PePreviewGraphicsState pg;
-        memset(&pg, 0, sizeof pg);
-        pg.requested_scale = (uint32_t)(host_options.scale > 0 ? host_options.scale : 1);
-        pg.effective_scale = window ? (uint32_t)Psyz_VideoGetInternalResolution() : pg.requested_scale;
-        if (host_options.model_filtering) pg.model_flags |= PE_PREVIEW_GFX_FILTERING;
-        if (host_options.antialiasing) pg.model_flags |= PE_PREVIEW_GFX_ANTIALIASING;
-        if (host_options.geometry_correction) pg.model_flags |= PE_PREVIEW_GFX_GEOM_CORRECT;
-        if (host_options.dynamic_lighting) pg.model_flags |= PE_PREVIEW_GFX_DYNAMIC_LIGHT;
-#ifdef PE_PS5_GPU_NATIVE
-        if (host_options.hd_models) pg.model_flags |= PE_PREVIEW_GFX_HD_TEXTURES;
-#endif
-        if (host_options.scale <= 1 && !host_options.model_filtering &&
-            !host_options.antialiasing && !host_options.geometry_correction &&
-            !host_options.dynamic_lighting) {
-            pg.model_flags |= PE_PREVIEW_GFX_CLASSIC;
-        }
-        pg.supported_features = PE_PREVIEW_CAP_CPU_FALLBACK | PE_PREVIEW_CAP_CUTOUT_FILTER;
-        pe_preview_graphics_update(&pg);
-    }
+    Host_UpdatePreviewGraphics(window);
 #endif
     Psyz_VideoSetWidescreen(host_options.widescreen != 0);
     Host_ApplyVsync(window);
@@ -4018,6 +4032,18 @@ static void Host_PauseForFocus(SDL_Window *game) {
     }
 }
 
+/* The game window lost the focus. True: the game waited here until the focus came back. */
+static bool Host_FocusLost(SDL_Window *game) {
+    if (host_options.pause_unfocused) {
+        Host_PauseForFocus(game);
+        return true;
+    }
+    /* The game plays on. Its keys, buttons and mouse are released and stay so until the focus
+     * is back (Boot_HandlePadEvent); a speed-up being held ends too. */
+    if (!host_options.speed_toggle) Host_ResetSpeedHold();
+    return false;
+}
+
 /* The game runs at speed_factor while the bound key, button or trigger is held. */
 static bool Host_SpeedHoldEvent(const SDL_Event *event) {
     int key = host_options.keys[HOST_SPEED_BINDING];
@@ -4688,8 +4714,7 @@ static bool Host_SettingsEvent(const SDL_Event *event) {
     }
     if (game && event->type == SDL_EVENT_WINDOW_FOCUS_LOST &&
         event->window.windowID == SDL_GetWindowID(game)) {
-        Host_PauseForFocus(game);
-        return true;
+        return Host_FocusLost(game);
     }
 #ifdef PE_PS5
     if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
@@ -6066,6 +6091,12 @@ images_ready:;
         Host_ApplyOptions(window);
         Host_SaveOptions();
     }
+#ifdef PE_MODS
+    else if (Psyz_GetWindow_SDL3()) {   /* --headless-gpu: draw the previews as a player sees them */
+        host_options.scale = internal_resolution;
+        Host_UpdatePreviewGraphics(Psyz_GetWindow_SDL3());
+    }
+#endif
     mode = 0;
 
     for (;;) {

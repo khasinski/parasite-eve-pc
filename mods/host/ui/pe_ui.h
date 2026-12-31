@@ -30,6 +30,9 @@ void pe_ui_fill_rect(PeSurface *s, int x, int y, int w, int h, PeColor c);
 void pe_ui_fill_round_rect(PeSurface *s, float x, float y, float w, float h, float r, PeColor c);
 float pe_ui_text_width(const char *text, float em);
 void pe_ui_draw_text(PeSurface *s, float x, float baseline, float em, const char *text, PeColor c, PeAlign align);
+/* One character's coverage, em_x by em_y pixels to the em: w x h bytes, its corner (x0, y0) from the pen on the
+ * baseline. 1, or 0 when it has no shape or it needs more than `size` bytes. `out` NULL: only the measures. */
+int pe_ui_glyph(int cp, float em_x, float em_y, uint8_t *out, int size, int *w, int *h, int *x0, int *y0, float *advance);
 
 /* ---- GPU overlay ---- */
 void pe_ui_gpu_install(void);

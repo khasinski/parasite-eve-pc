@@ -2253,7 +2253,7 @@ static int original_wireframe_renderer(void)
     GteMatrix view;
     GteMatrix *saved_view=g_ViewMatrixSlot.value;
     RenderNativeTag ordering[4096];
-    union {uintptr_t alignment;u8 bytes[0x4000];} arena;
+    union {uintptr_t alignment;u8 bytes[DRAW_PACKET_ARENA_BYTES];} arena;
     const u32 scales[]={0,0x400000,0xC80000,0xFFFF0000};
     const int yaws[]={0,256,1024,2048,3072,4095};
     const unsigned materials[]={0,32,33,34,35};
@@ -2373,7 +2373,7 @@ static int original_wireframe_animation(void)
     GteMatrix view={0};view.m[0][0]=view.m[1][1]=view.m[2][2]=4096;
     g_ViewMatrixSlot.value=&view;g_ActiveActor=&actor;g_PlayerEntity=&player;
     RenderNativeTag ordering[4096];
-    union {uintptr_t alignment;u8 bytes[0x4000];} arena;
+    union {uintptr_t alignment;u8 bytes[DRAW_PACKET_ARENA_BYTES];} arena;
     const int distances[]={-32768,-1,0,1,200,32767};
     const int frames[]={1,2,9,10,11,127,INT_MAX};
     const int modes[]={0,16,32,48};
@@ -2465,7 +2465,7 @@ static int original_textbox_renderer(PeDisc *disc,PeDiscFile *exe)
     memcpy(saved_stack,g_TextCursorStackBottom,sizeof(saved_stack));u16 *saved_vertex=g_DrawVertexWritePtr;
     struct {u8 before[16];TextboxGlyphPacket packets[TEXTBOX_GLYPH_PACKET_CAPACITY];u8 after[16];} glyph_storage;
     TextboxGlyphPacket *glyphs=glyph_storage.packets;
-    union {uintptr_t align;u8 bytes[0x4000];} arena;
+    union {uintptr_t align;u8 bytes[DRAW_PACKET_ARENA_BYTES];} arena;
     RenderNativeTag ordering[8];u8 source[1024];
     const u8 special[][32]={
         {250,247,250,255},{251,4,1,251,0,251,1,251,2,251,3,251,5,2,255},
@@ -2652,7 +2652,7 @@ static int original_scan_overlay(PeDisc *disc, PeDiscFile *exe)
     u32 saved_blend[]={g_DrawBlendColorPair[0],g_DrawBlendColorPair[1]};
     int saved_stack[28];memcpy(saved_stack,g_TextCursorStackBottom,sizeof(saved_stack));
     u16 *saved_vertex=g_DrawVertexWritePtr;
-    union {uintptr_t align;u8 bytes[0x4000];} arena;
+    union {uintptr_t align;u8 bytes[DRAW_PACKET_ARENA_BYTES];} arena;
     RenderNativeTag ordering;
     EnemyCombatant core={0};BattleEntity target={0};
     const u32 weaknesses[]={0,0x1000,0x2000,0x4000,0x8000,0x10000,0x20000,0x40000,0x7F000};

@@ -122,7 +122,16 @@ typedef struct PeRebuildApi {
 
 typedef struct PeKeysApi {
     int (*take)(uint16_t item);        /* pocket a key; 1 means handled */
+    /* Added to v1 (NULL from builds before): 1 while the pocket holds that key (it isn't in the bag then). */
+    int (*held)(uint16_t item);
 } PeKeysApi;
+
+/* `enemy_home` v1, from a mod that swaps enemies (the randomizer): the foe standing in script entry `entity`
+ * (FieldActor type_id) of room `room` comes from entry `*home_entity` of room `*home_room`. 0 when it is the
+ * room's own. A mod that names an enemy by its room and model slot asks this first. */
+typedef struct PeEnemyHomeApi {
+    int (*home)(int room, unsigned entity, int *home_room, unsigned *home_entity);
+} PeEnemyHomeApi;
 
 /* list: 0 Aya's bag, 1 Wayne's crate. */
 typedef struct PeStacksApi {

@@ -411,13 +411,48 @@ static void pe_confirm_done(MenuWidgetNode *dialog, int yes) {
     if (answer) answer(yes);
 }
 
+#define PE_CONFIRM_WIDTH 288             /* the widest line whose box still fits the screen */
+static unsigned s_confirm_cut;           /* where the question's second line starts; 0: only one line */
+
+/* A question wider than the screen goes on two lines, broken at the space that leaves the shorter
+ * wider half. Returns that width. */
+static int pe_confirm_split(u8 *text) {
+    unsigned i;
+    int widest = Draw_MeasureTextWidth(text);
+    s_confirm_cut = 0;
+    if (widest <= PE_CONFIRM_WIDTH) return widest;
+    for (i = 1; text[i] != G_END; i += Pe_ExtendedGlyph(text + i, NULL) ? 4u : 1u) {
+        int left, right;
+        if (text[i] != pe_glyph(' ')) continue;
+        text[i] = G_END;
+        left = Draw_MeasureTextWidth(text);
+        right = Draw_MeasureTextWidth(text + i + 1);
+        text[i] = pe_glyph(' ');
+        if (right > left) left = right;
+        if (left < widest) widest = left, s_confirm_cut = i + 1;
+    }
+    if (s_confirm_cut) text[s_confirm_cut - 1] = G_END;
+    return widest;
+}
+
+/* Menu_DrawItemLabel with our own second line. */
+static void pe_confirm_draw(MenuWidgetNode *node) {
+    (void)node;
+    Draw_OffsetCursor(0, 0xA);
+    Draw_SetTextDimmed(0);
+    Draw_PrintCenteredText(g_MenuItemLabelBuffer);
+    if (!s_confirm_cut) return;
+    Draw_OffsetCursor(0, 0xE);
+    Draw_PrintCenteredText(g_MenuItemLabelBuffer + s_confirm_cut);
+}
+
 void pe_confirm(const char *question, int default_yes, void (*answer)(int yes)) {
     MenuWidgetNode *panel, *choice;
     int width;
     s_confirm_from = MenuWidget_GetCurrentNode();
     panel = MenuWidget_CreateSimpleNode(0x29, s_confirm_from, 0, 1);
     choice = MenuWidget_CreateNode(0x29, panel, panel);
-    panel->draw = Menu_DrawItemLabel;                    /* prints g_MenuItemLabelBuffer */
+    panel->draw = pe_confirm_draw;                       /* prints g_MenuItemLabelBuffer */
     panel->update = Menu_ConfirmDialogHandler;
     choice->draw = Menu_DrawActionOptionList;
     g_MenuActionTextBase = 5;                            /* Yes / No */
@@ -425,10 +460,10 @@ void pe_confirm(const char *question, int default_yes, void (*answer)(int yes)) 
     choice->cursor_x = default_yes ? 0 : 1;
     pe_tr_ascii(g_MenuItemLabelBuffer, sizeof g_MenuItemLabelBuffer, question);
     g_MenuItemPrimListHandles[0] = 0;
-    width = Draw_MeasureTextWidth(g_MenuItemLabelBuffer);
+    width = pe_confirm_split(g_MenuItemLabelBuffer);
     if (width < 120) width = 120;                        /* the game's layout */
     panel->grid_width = width + 20;
-    panel->visible_rows = 50;
+    panel->visible_rows = s_confirm_cut ? 64 : 50;
     panel->x = (300 - width) >> 1;
     choice->x = (panel->grid_width - 128) >> 1;
     choice->y = panel->visible_rows - 20;

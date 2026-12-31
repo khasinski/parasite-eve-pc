@@ -222,6 +222,42 @@ def _to_field(s, ctx, what):
     ctx.require(not s.state.menu, f"{what}: back in the field ({s.state.short()})")
 
 
+@check("bestiary-steady", tags=("viewer", "menus", "gpu"), needs=("card:C",), timeout_s=300)
+def bestiary_steady(ctx):
+    """The Bestiary's model at 2x picture detail, on the real renderer (needs a graphics card): it is in
+    every frame while it turns by itself, after a turn by hand and while paused. The two frame buffers
+    are drawn in turn, so a picture put into one only flashes."""
+    card = ctx.card("C")
+    s = ctx.session(cards=[card], name="steady", extra_files={"pe_collection.ini": PROFILE},
+                    gpu=True, extra_args=("--internal-resolution", "2"))
+    flows.load_save(s, flows.slot_of(card))
+    _press(s, "triangle", 30)
+    for _ in range(MENU_BESTIARY):
+        _press(s, "down")
+    _press(s, "cross", 40)
+    _press(s, "down")
+
+    def missing(name):
+        """Frames of 10 whose model box has lost its plain background (0x101828)."""
+        gone = 0
+        for _ in range(10):
+            s.advance(1)
+            head, size, _, pixels = s.frame_ppm.read_bytes().split(b"\n", 3)
+            w, h = map(int, size.split())
+            x, y = 175 * w // 320, 40 * h // 224     # the box's top left corner, clear of the model
+            r, g, b = pixels[(y * w + x) * 3:(y * w + x) * 3 + 3]
+            gone += not (abs(r - 0x10) < 9 and abs(g - 0x18) < 9 and abs(b - 0x28) < 9)
+        s.shot(name)
+        return gone
+
+    ctx.expect(missing("auto") == 0, "turning by itself: in every frame")
+    s.advance(12, game.RIGHT)
+    s.advance(8)
+    ctx.expect(missing("by-hand") == 0, "turned by hand: in every frame")
+    _press(s, "square")
+    ctx.expect(missing("paused") == 0, "paused: in every frame")
+
+
 @check("viewer-mash", tags=("viewer", "menus"), needs=("card:C",), timeout_s=900)
 def viewer_mash(ctx):
     """Hardening: random buttons, alone and together, held for one frame or several, on both
