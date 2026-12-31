@@ -87,6 +87,10 @@ Current lock status: **97 / 155 glyphs locked**, **58 pending**, across 1 locked
 main group (11 glyphs) and 25 locked subgroups (86 glyphs).
 
 Latest lock:
+- `06b_panel_statbar_0x49_rework_r2` — rev 2 polish of locked `0x49`
+  stat/level bar track/frame: removed the faint inner-bottom horizontal
+  hairline (residual cavity AA rows y29..30) and 3 stray slant-bottom pixels,
+  keeping the sampled dark upper-right panel and right-side geometry fixes.
 - `06b_panel_statbar_0x49_rework` — glyph `0x49` stat/level bar track/frame:
   V3AI smooth HD cell with the upper-right panel restored to the original sampled
   dark olive ramp and right-side geometry fixed (right opening y24..31 8px, top
