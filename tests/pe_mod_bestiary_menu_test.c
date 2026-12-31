@@ -27,6 +27,7 @@ u8 g_MenuItemLabelBuffer[128];
 int g_MenuItemPrimListHandles[2], g_MenuActionTextBase;
 MenuConfirmCallback g_MenuConfirmCallback;
 void Menu_DrawItemLabel(MenuWidgetNode *n) { (void)n; }
+void Draw_PrintCenteredText(u8 *text) { (void)text; }
 void Menu_DrawActionOptionList(MenuWidgetNode *n) { (void)n; }
 int Menu_ConfirmDialogHandler(MenuWidgetNode *n, unsigned int f) { (void)n;(void)f;return 1; }
 static int font_advance=7;

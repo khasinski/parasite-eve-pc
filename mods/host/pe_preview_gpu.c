@@ -21,6 +21,7 @@
 #include <SDL3/SDL.h>
 #include <psyz/overlay.h>
 #include <psyz/overlay_sdl3_gpu.h>
+#include <psyz/video.h>
 #endif
 
 #if defined(PSYZ_HAS_PREVIEW_GPU_HOOKS) && (!defined(PE_PS5) || defined(PE_PS5_GPU_NATIVE))
@@ -105,7 +106,14 @@ static int ensure_slot_resources(PeGpuPreviewSlot *sl, int tw, int th) {
 /* Into the buffer the game is about to draw this frame, under its menus. */
 static int blit_slot(const PeGpuPreviewSlot *sl, int x, int y, int w, int h, int linear_filter) {
     const int vram_y = g_RenderDrawEnvArray[g_ActiveDrawSlot].clip.y + y;   /* its band: 0 or 224 */
-    return Psyz_BlitToScaledVram_SDL3GPU(sl->tex, 0, 0, sl->tex_w, sl->tex_h, x, vram_y, w, h, linear_filter != 0);
+    const int frame_w = g_RenderDrawEnvArray[g_ActiveDrawSlot].clip.w, wide = Psyz_VideoGetWidescreen();
+    const int left = pe_present_column(x, frame_w, wide), right = pe_present_column(x + w, frame_w, wide);
+    if (wide && x <= 0 && x + w >= frame_w) {   /* the full view: its edges go on to the sides of the screen */
+        if (!Psyz_BlitToScaledVram_SDL3GPU(sl->tex, 0, 0, 1, sl->tex_h, 0, vram_y, left, h, false) ||
+            !Psyz_BlitToScaledVram_SDL3GPU(sl->tex, sl->tex_w - 1, 0, 1, sl->tex_h, right, vram_y, frame_w - right, h, false))
+            return 0;
+    }
+    return Psyz_BlitToScaledVram_SDL3GPU(sl->tex, 0, 0, sl->tex_w, sl->tex_h, left, vram_y, right - left, h, linear_filter != 0);
 }
 
 static int gpu_present(int slot, int x, int y, int w, int h,

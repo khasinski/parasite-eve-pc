@@ -10,6 +10,8 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 
+#include <psyz/video.h>
+
 #include "pe_mod_host.h"
 #include "pe_present.h"
 #include "pe1/display_env.h"
@@ -115,6 +117,25 @@ static unsigned pe_paste(const RECT *frame, const PeSlot *s, int sx, int sy, int
     RECT r;
     int fx = s->x + sx, fy = s->y + sy;
     if (fx < 0 || fy < 0 || fx + w > frame->w || fy + h > frame->h) return 0;   /* off the frame: skip */
+    if (Psyz_VideoGetWidescreen()) {
+        uint16_t line[PE_FRAME_W];
+        int left = pe_present_column(fx, frame->w, 1), right = pe_present_column(fx + w, frame->w, 1), row, col;
+        if (fx == 0 && w == frame->w) left = 0, right = frame->w;   /* the full view covers the sides too */
+        if (right > left + PE_FRAME_W) return 0;
+        r.x = (short)(frame->x + left);
+        r.w = (short)(right - left);
+        r.h = 1;
+        for (row = 0; row < h && r.w > 0; ++row) {
+            const uint16_t *from = s->pixels + (size_t)(sy + row) * s->w + sx;
+            for (col = left; col < right; ++col) {
+                int at = (4 * col + 2 - frame->w / 2) / 3 - fx;   /* the game column shown here */
+                line[col - left] = from[at < 0 ? 0 : at >= w ? w - 1 : at];
+            }
+            r.y = (short)(frame->y + fy + row);
+            LoadImage(&r, line);
+        }
+        return r.w > 0;
+    }
     r.x = (short)(frame->x + fx);
     r.y = (short)(frame->y + fy);
     r.w = (short)w;
