@@ -83,13 +83,17 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **80 / 155 glyphs locked**, **75 pending**, across 1 locked
-main group (11 glyphs) and 16 locked subgroups (69 glyphs).
+Current lock status: **81 / 155 glyphs locked**, **74 pending**, across 1 locked
+main group (11 glyphs) and 17 locked subgroups (70 glyphs).
 
 Latest lock:
+- `03e_armor_effect_0x39_rework` — glyph `0x39` Resist Darkness reworked with the
+  Boogu 1 smooth HD glasses design: smooth curved glasses replacing the pixelated
+  bottom half, original gold/orange + dark navy/purple palette retained;
+  prohibition symbol and badge plate unchanged. `03_equipment_effect_badges` now
+  has 8 pending.
 - `03d_armor_effect_badges_v3ai` — armor effect badges `0x37`, `0x38`, `0x3B`,
-  `0x3C`, `0x3D`, `0x41` approved as V3AI unchanged. `03_equipment_effect_badges`
-  now has 9 pending.
+  `0x3C`, `0x3D`, `0x41` approved as V3AI unchanged.
 - `03c_gun_effect_0x30_rework` — glyph `0x30` Counterattack reworked with the
   Qwen-Image-2.1 v1 smooth HD arrow design: anti-aliased gold/orange left-pointing
   arrow + smooth blue stepped shadow tail from the isolated original SVG arrow
