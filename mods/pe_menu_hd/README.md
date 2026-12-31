@@ -83,10 +83,13 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **69 / 155 glyphs locked**, **86 pending**, across 1 locked
-main group (11 glyphs) and 12 locked subgroups (58 glyphs).
+Current lock status: **72 / 155 glyphs locked**, **83 pending**, across 1 locked
+main group (11 glyphs) and 13 locked subgroups (61 glyphs).
 
 Latest lock:
+- `02a_ammo_markers_v3ai` — glyphs `0x1F`, `0x20`, `0x21` (normal, rocket and
+  special/Maeda ammo markers) approved as V3AI unchanged; transparent 64×20 cells.
+  `02_ammo_markers` is now complete (0 pending).
 - `01h_item_icons_0x1e_rework` — glyph `0x1E` Ammo/stack reuses the locked V3AI
   cell unchanged in layout/lid/tray/stack/tile, with only subtle sharpening pass A
   applied; alpha preserved. `01_item_icons` is now complete (0 pending).
