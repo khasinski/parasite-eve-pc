@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Saves from 0.18 where Aya lost stat points at level 99, or stopped at level 97 or 98 although she had the EXP for 99, are put right when you load them. Save once to keep it.
+
 ## 0.19-beta
 
 - The Bestiary's and Wardrobe's 3D model no longer blinks after turning it by hand, or disappears while paused, with Picture detail at 2x or higher.
