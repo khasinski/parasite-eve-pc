@@ -10,6 +10,8 @@
 - When the game has to stop because a disc image can't be read, it now says so and keeps that run's log as `logs/error-<date>.txt`.
 - **Escape > Graphics > Pause in background** (on by default) can be turned off to keep the game and its sound running while you use another window.
 - Randomizer: your other mods now run beside it, so costumes, languages, shops, stacked items and the rest stay on in a randomized game. **Randomize new games** reaches the next New Game without a restart.
+- Optional **HD menu** (off by default): **F1 → HD menu** draws the Triangle menu's letters, icons and portraits in high resolution, smoothed or with the text redrawn. It is made from your disc's own pictures while the game runs. Needs an internal resolution of 2x or more.
+- For mod authors: a hook on the menu's draw list.
 
 ## 0.18.1-beta
 

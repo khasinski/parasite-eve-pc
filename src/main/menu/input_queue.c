@@ -406,6 +406,8 @@ void Draw_PresentFrame(int arg0) {
     int y;
 
     index = arg0;
+    /* With presenting off the menu is part of the scene's list, which Draw_RenderFrame draws. */
+    (void)PE_HOOK(PE_HOOK_MENU_DRAW, (&(PeHookMenuDraw){&g_DrawOrderingTableBase[0xFFF], g_DrawBufferIndex}));
     if (g_DrawPresentEnabled == 0) {
         return;
     }

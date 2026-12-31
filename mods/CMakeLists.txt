@@ -8,7 +8,7 @@ set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_r
 if(NOT PE_PS5_GAME)
     list(PREPEND pe_default_mods pe_assets pe_addons)   # pe_addons before the source games
     list(REMOVE_ITEM pe_default_mods pe_import)
-    list(APPEND pe_default_mods pe_src_ff7 pe_src_glb pe_import pe_lang pe_fonts pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
+    list(APPEND pe_default_mods pe_src_ff7 pe_src_glb pe_import pe_lang pe_fonts pe_hd_menu pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
 endif()
 set(PE_MOD_LIST ${pe_default_mods} CACHE STRING "Mods built into the game (folder names)")
 
@@ -1286,6 +1286,11 @@ if(BUILD_TESTING AND "pe_qol" IN_LIST pe_enabled_mods)
     foreach(target test-mod-precinct test-mod-precinct-drill)
         target_include_directories(${target} PRIVATE pe_qol/restored pe_qol/restored/precinct)
     endforeach()
+endif()
+if(BUILD_TESTING AND "pe_hd_menu" IN_LIST PE_MOD_LIST)
+    pe_feature_test(hd-menu ${PROJECT_SOURCE_DIR}/tests/pe_mod_hd_menu_test.c
+        pe_hd_menu/pe_hd_menu_sheet.c pe_hd_menu/pe_hd_menu_scale.c)
+    target_include_directories(test-mod-hd-menu PRIVATE pe_hd_menu)
 endif()
 if(BUILD_TESTING AND "pe_styles" IN_LIST PE_MOD_LIST)
     pe_feature_test(combat-styles ${PROJECT_SOURCE_DIR}/tests/pe_mod_combat_styles_test.c

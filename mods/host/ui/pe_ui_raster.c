@@ -127,3 +127,17 @@ void pe_ui_draw_text(PeSurface *s, float x, float baseline, float em, const char
         x += (float)advance * scale;
     }
 }
+
+int pe_ui_glyph(int cp, float em_x, float em_y, uint8_t *out, int size, int *w, int *h, int *x0, int *y0, float *advance) {
+    int move, bearing, x1, y1;
+    if (!pe_ui_font_ready()) return 0;
+    const float sx = stbtt_ScaleForMappingEmToPixels(&s_font, em_x), sy = stbtt_ScaleForMappingEmToPixels(&s_font, em_y);
+    stbtt_GetCodepointHMetrics(&s_font, cp, &move, &bearing);
+    stbtt_GetCodepointBitmapBox(&s_font, cp, sx, sy, x0, y0, &x1, &y1);
+    *advance = (float)move * sx, *w = x1 - *x0, *h = y1 - *y0;
+    if (*w <= 0 || *h <= 0) return 0;
+    if (!out) return 1;
+    if (*w > size / *h) return 0;
+    stbtt_MakeCodepointBitmap(&s_font, out, *w, *h, *w, sx, sy, cp);
+    return 1;
+}
