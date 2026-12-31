@@ -83,14 +83,17 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **96 / 155 glyphs locked**, **59 pending**, across 1 locked
-main group (11 glyphs) and 24 locked subgroups (85 glyphs).
+Current lock status: **97 / 155 glyphs locked**, **58 pending**, across 1 locked
+main group (11 glyphs) and 25 locked subgroups (86 glyphs).
 
 Latest lock:
+- `06b_panel_statbar_0x49_rework` — glyph `0x49` stat/level bar track/frame:
+  V3AI smooth HD cell with the upper-right panel restored to the original sampled
+  dark olive ramp and right-side geometry fixed (right opening y24..31 8px, top
+  rail 4px, bottom rail 4px, right cap preserved). Group 06 now has 4 pending.
 - `06a_panel_slot_0x46_rework` — glyph `0x46` empty modification/effect slot
   placeholder reworked from scratch with Qwen-Image-2.1 HD V2: smooth beveled
-  beige-olive frame, dark mauve recessed slot, diagonal beige wedge. Group 06
-  now has 5 pending.
+  beige-olive frame, dark mauve recessed slot, diagonal beige wedge.
 - `05b_directional_arrow_0x7b_rework` — glyph `0x7B` screen-adjust up/down
   triangle arrow reworked with the Qwen-Image-2.1 V3 smooth HD redraw (clean
   chevron roof + complete centered gold triangle) plus a final halo-free
