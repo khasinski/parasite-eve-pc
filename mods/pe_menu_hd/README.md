@@ -83,10 +83,16 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **142 / 155 glyphs locked**, **13 pending**, across 1 locked
-main group (11 glyphs) and 43 locked subgroups (131 glyphs).
+Current lock status: **152 / 155 glyphs locked**, **3 pending**, across 1 locked
+main group (11 glyphs) and 44 locked subgroups (141 glyphs).
 
 Latest lock:
+- `12c_status_medallions_v3ai_batch` — glyphs `0x6D` Poison, `0x6F`
+  Darkness immunity, `0x70` Stiffness immunity, `0x71` Poison immunity, `0x72`
+  Defense down, `0x73` Haste, `0x74` Gene Heal, `0x75` Preraise, `0x76`
+  Barrier, `0x77` PlayStation Cross button: V3AI cells locked unchanged
+  (10 glyphs; 0x77 48×48). Remaining pending: `0x6B` Darkness, `0x47`
+  Aya portrait, `0x8B` Game Over logo.
 - `12b_stiffness_0x6c_from_0x38` — glyph `0x6C` Stiffness: replaced the
   V3AI zigzag with the locked `0x38` lightning streak pair, matted and stretched
   to 48×49 at `(8,7)` to match the old 49px length; clean radial gray plate +
