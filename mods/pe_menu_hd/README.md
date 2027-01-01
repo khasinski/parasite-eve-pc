@@ -83,10 +83,15 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **134 / 155 glyphs locked**, **21 pending**, across 1 locked
-main group (11 glyphs) and 39 locked subgroups (123 glyphs).
+Current lock status: **136 / 155 glyphs locked**, **19 pending**, across 1 locked
+main group (11 glyphs) and 40 locked subgroups (125 glyphs).
 
 Latest lock:
+- `11c_v3ai_port_interior_semi55` — glyphs `0x84` Port 1 and `0x85` Port 2
+  memory-card port icons: V3AI cells with box interior background set to 55%
+  alpha (`140/255`), numeral fill left unchanged (original cream/white),
+  border/outlines/stitches untouched; verified in real in-game `Select Slot`
+  dialog. Group 11 now has 3 pending (`0x63, 0x64, 0x65`).
 - `11b_off_on_progress_v2` — glyphs `0x82` OFF and `0x83` ON memory-card
   progress blocks: from-scratch unified v2 pair (full-bleed opaque 64×32 tiles)
   with OFF junk cleanup/neutral grey polish; verified in simulated 8-block
