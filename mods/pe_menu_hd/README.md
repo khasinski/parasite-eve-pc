@@ -83,10 +83,15 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **127 / 155 glyphs locked**, **28 pending**, across 1 locked
-main group (11 glyphs) and 37 locked subgroups (116 glyphs).
+Current lock status: **132 / 155 glyphs locked**, **23 pending**, across 1 locked
+main group (11 glyphs) and 38 locked subgroups (121 glyphs).
 
 Latest lock:
+- `11a_option_command_buttons_v3` — glyphs `0x60` ALL, `0x61` SEL., `0x62` END,
+  `0x66` BS, `0x67` DEF: from-scratch unified buttons5 v3 selected;
+  END uses hollow 0x60 box, BS has left-pointing black/gray triangle, DEF
+  uppercase staircase baseline in group black/white style. Group 11 now
+  has 7 pending.
 - `10a_menu_tab_letter_icons_r2` — rev 2 polish of locked lettered tab
   icons: `0x5B` SYS text replaced with clear-Y SYS (fixes SVS-like read)
   and olive-green leftover backing lines between SYS and the controller
