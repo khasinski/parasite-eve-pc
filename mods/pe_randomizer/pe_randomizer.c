@@ -536,6 +536,38 @@ static int pe_rand_francis_door(void *ctx, void *user) {
     return 0;
 }
 
+/* The officer outside Carnegie Hall (M001, spot 0) gives his ammo ten times: V0x1a counts his gives and his
+ * talk refuses at == 10. The random item comes once, so the test becomes >= 1 (>=: a save where he already
+ * gave a few is done too). */
+#define PE_RAND_OFFICER_MAP 1
+#define PE_RAND_OFFICER_TEST 0x2282Cu   /* from the room's start: T0 = V0x1a == 10 */
+
+static int pe_rand_officer(void *ctx, void *user) {
+    static const uint32_t vanilla[6] = {0x01308009u, 0, 11, 0, 0x1A, 10}, once[6] = {0x01308009u, 0, 12, 0, 0x1A, 1};
+    uint8_t *room = (uint8_t *)g_GameState.loaded_scene_assets;
+    size_t bytes;
+    int is_vanilla = 1, is_once = 1;
+    (void)ctx;
+    (void)user;
+    if (!room || pe_room_number() != PE_RAND_OFFICER_MAP || !s_run.on || !pe_rand_supported()) return 0;
+    bytes = (size_t)g_RoomSectorTable[PE_RAND_OFFICER_MAP - 1].roomSectors * 2048;
+    if (bytes < PE_RAND_OFFICER_TEST + sizeof vanilla) return 0;
+    for (unsigned i = 0; i < 6; ++i) {
+        uint32_t word = pe_get32(room + PE_RAND_OFFICER_TEST + 4 * i);
+        is_vanilla &= word == vanilla[i];
+        is_once &= word == once[i];
+    }
+    if (!is_vanilla && !is_once) {
+        if (!s_room_warned[PE_RAND_OFFICER_MAP]) {
+            s_room_warned[PE_RAND_OFFICER_MAP] = 1;
+            pe_mod_log(MOD_ID, "M001: the officer's count differs from the table; he gives his item ten times");
+        }
+        return 0;
+    }
+    for (unsigned i = 0; i < 6; ++i) pe_put32(room + PE_RAND_OFFICER_TEST + 4 * i, once[i]);
+    return 0;
+}
+
 static int pe_rand_doors(void *ctx, void *user) {
     uint8_t *room = (uint8_t *)g_GameState.loaded_scene_assets;
     int map = pe_room_number(), moved = s_door_moved;
@@ -1312,6 +1344,7 @@ static int pe_rand_init(void) {
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_theater, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_blue_door, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_francis_door, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_SCENE_START, pe_rand_officer, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_START, pe_rand_finish_scene, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME, pe_rand_finish_show, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_SCENE_END, pe_rand_finish_show, NULL, PE_PRIORITY_NORMAL, MOD_ID);
