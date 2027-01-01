@@ -83,10 +83,14 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **107 / 155 glyphs locked**, **48 pending**, across 1 locked
-main group (11 glyphs) and 28 locked subgroups (96 glyphs).
+Current lock status: **110 / 155 glyphs locked**, **45 pending**, across 1 locked
+main group (11 glyphs) and 29 locked subgroups (99 glyphs).
 
 Latest lock:
+- `09a_save_slot_labels_rework` — glyphs `0x53` Level, `0x54` HP, `0x55` Time
+  unified in v4: shared ramp `#080808 → #7B8494 → #CEDEFF` with smooth
+  V3AI bevel gradients, Level/Time vertically aligned to face `y0..27`,
+  HP geometry unchanged. Group 09 now has 6 pending.
 - `08a_small_stat_labels_green_rework` — glyphs `0x7C–0x81` small stat labels
   unified in v7: shared sampled palettes, clean ribbons derived from `0x7E`
   BULLETS / `0x7F` DEFENSE removing horizontal/vertical blend lines and artifacts,
