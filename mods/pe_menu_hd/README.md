@@ -83,10 +83,15 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **121 / 155 glyphs locked**, **34 pending**, across 1 locked
-main group (11 glyphs) and 34 locked subgroups (110 glyphs).
+Current lock status: **123 / 155 glyphs locked**, **32 pending**, across 1 locked
+main group (11 glyphs) and 35 locked subgroups (112 glyphs).
 
 Latest lock:
+- `10b_tab_pistol_pair_scratch_v3` — glyphs `0x58` Weapon tab and `0x5D`
+  Tune-up tab: from-scratch unified pair v3 generated together in one Boogu
+  pass (identical pistol in both; `0x5D` adds full wrench behind), bilinear
+  resampled into original 64×64 footprints, neutral silver-grey/cool slate
+  palette. Group 10 now has 4 pending (`0x56, 0x59, 0x5F, 0x86`).
 - `10a_menu_tab_letter_icons` — glyphs `0x57` P.E, `0x5A` ESC, `0x5B` SYS,
   `0x5C` SORT, `0x5E` B.P: retained V3AI bottom icon layers (bars, arrow,
   gamepad, toggle, gauge), replaced text with a unified single-line Boogu
