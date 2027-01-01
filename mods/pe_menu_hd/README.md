@@ -83,14 +83,17 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **98 / 155 glyphs locked**, **57 pending**, across 1 locked
-main group (11 glyphs) and 26 locked subgroups (87 glyphs).
+Current lock status: **101 / 155 glyphs locked**, **54 pending**, across 1 locked
+main group (11 glyphs) and 27 locked subgroups (90 glyphs).
 
 Latest lock:
+- `06d_panel_tiles_v3ai` — glyphs `0x68` blank slot tile, `0x78` solid grey
+  square, `0x7A` pale horizontal divider bar approved as V3AI unchanged.
+  `06_panels_frames_slots` is now complete (0 pending).
 - `06c_panel_barfill_0x48_rework` — glyph `0x48` stat/level bar gradient
   fill slices reconstructed as Sample A native-grid faithful HD: exact 6×7
   column grid (3 gold/olive empty cols, 3 green filled cols), flat 4px columns
-  for stretchable fill, sampled original ramps. Group 06 now has 3 pending.
+  for stretchable fill, sampled original ramps.
 - `06b_panel_statbar_0x49_rework_r2` — rev 2 polish of locked `0x49`
   stat/level bar track/frame: removed the faint inner-bottom horizontal
   hairline (residual cavity AA rows y29..30) and 3 stray slant-bottom pixels,
