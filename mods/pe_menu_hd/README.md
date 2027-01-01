@@ -87,6 +87,10 @@ Current lock status: **127 / 155 glyphs locked**, **28 pending**, across 1 locke
 main group (11 glyphs) and 37 locked subgroups (116 glyphs).
 
 Latest lock:
+- `10a_menu_tab_letter_icons_r2` — rev 2 polish of locked lettered tab
+  icons: `0x5B` SYS text replaced with clear-Y SYS (fixes SVS-like read)
+  and olive-green leftover backing lines between SYS and the controller
+  removed. Counts unchanged (5 glyphs, same subgroup slot).
 - `10d_items_armor_ctx_v2` — glyphs `0x56` Items tab (v1 hard case with
   open lid + floating inventory material, sample v2) and `0x59` Armor tab
   (female-cut armored suit, sample v2). Group 10 complete (0 pending).
