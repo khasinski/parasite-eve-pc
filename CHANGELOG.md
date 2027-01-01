@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Saves from 0.18 where Aya lost stat points at level 99, or stopped at level 97 or 98 although she had the EXP for 99, are put right when you load them. Save once to keep it.
+- Randomizer: the officer outside Carnegie Hall gives his random item once. He handed it out ten times, as he does with his ammo in the normal game.
 
 ## 0.19-beta
 
