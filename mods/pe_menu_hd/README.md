@@ -83,10 +83,16 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **154 / 155 glyphs locked**, **1 pending**, across 1 locked
-main group (11 glyphs) and 46 locked subgroups (143 glyphs).
+Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
+main group (11 glyphs) and 47 locked subgroups (144 glyphs).
+
+All 155 glyphs are now locked.
 
 Latest lock:
+- `13b_game_over_logo_0x8b_v3ai` — glyph `0x8B` Game Over logo:
+  all from-scratch rework samples rejected; V3AI cell locked unchanged
+  (480×96 cell, original 120×24 ×4). Group 13 complete; atlas complete
+  (155/155 glyphs locked).
 - `13a_aya_portrait_0x47_v3ai` — glyph `0x47` Aya Brea 32×32 8bpp
   portrait: V3AI cell locked unchanged (128×128 cell).
 - `12d_darkness_0x6b_v3ai` — glyph `0x6B` Darkness battle status icon:
