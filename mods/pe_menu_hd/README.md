@@ -83,10 +83,15 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **141 / 155 glyphs locked**, **14 pending**, across 1 locked
-main group (11 glyphs) and 42 locked subgroups (130 glyphs).
+Current lock status: **142 / 155 glyphs locked**, **13 pending**, across 1 locked
+main group (11 glyphs) and 43 locked subgroups (131 glyphs).
 
 Latest lock:
+- `12b_stiffness_0x6c_from_0x38` — glyph `0x6C` Stiffness: replaced the
+  V3AI zigzag with the locked `0x38` lightning streak pair, matted and stretched
+  to 48×49 at `(8,7)` to match the old 49px length; clean radial gray plate +
+  clean tinted `0x6A` bevel ring; old zigzag/ring remnants removed. Group 12
+  now has 11 pending.
 - `12a_confusion_pair_0x6a_0x6e` — glyphs `0x6A` Confusion (V3AI
   unchanged) and `0x6E` Confusion immunity: plain `?` replaced with the
   `0x6A` spiral `?` at original scale/placement; smooth clean radial gray
