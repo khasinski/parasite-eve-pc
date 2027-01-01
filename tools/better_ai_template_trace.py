@@ -57,7 +57,7 @@ CASES: tuple[TraceCase, ...] = (
               places_xz=((67993600, -58097664), (-71270400, -58097664))),
     TraceCase("snake-cat-m163", 163, ("standard_snake_steer", "sampled_child"),
               places_xz=((786432, 50462720),)),
-    TraceCase("bat-frog-m168", 168, ("flying_child", "sampled_child"),
+    TraceCase("bat-frog-m168", 168, ("sampled_child",),
               places_xz=((-285573120, 2523136), (-124583936, 20054016))),
     TraceCase("mole-m186", 186, ("mole_emerge",),
               places_xz=((5537792, -395411456), (3375104, -567410688))),

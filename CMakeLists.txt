@@ -854,6 +854,8 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME ci-unacquired-runners COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/ci_unacquired_runners.py)
+        add_test(NAME better-ai-reachability COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/better_ai_reachability.py)
         add_test(NAME original-game-m273-reported-crash COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/m273_crash_replay.py
             $<TARGET_FILE:parasite-eve-pc> ${CMAKE_BINARY_DIR}/m273-crash-evidence)
