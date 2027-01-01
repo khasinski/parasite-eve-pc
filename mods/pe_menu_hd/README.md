@@ -83,10 +83,13 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **125 / 155 glyphs locked**, **30 pending**, across 1 locked
-main group (11 glyphs) and 36 locked subgroups (114 glyphs).
+Current lock status: **127 / 155 glyphs locked**, **28 pending**, across 1 locked
+main group (11 glyphs) and 37 locked subgroups (116 glyphs).
 
 Latest lock:
+- `10d_items_armor_ctx_v2` — glyphs `0x56` Items tab (v1 hard case with
+  open lid + floating inventory material, sample v2) and `0x59` Armor tab
+  (female-cut armored suit, sample v2). Group 10 complete (0 pending).
 - `10c_stacked_sheets_ctx_v3` — glyphs `0x5F` stacked-sheets icon and its
   duplicate `0x86`: selected in-game-context trio sample v3 (records/files
   tray), unified HD metallic style; both duplicate cells byte-identical.
