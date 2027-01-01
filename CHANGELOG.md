@@ -5,6 +5,7 @@
 - Saves from 0.18 where Aya lost stat points at level 99, or stopped at level 97 or 98 although she had the EXP for 99, are put right when you load them. Save once to keep it.
 - Randomizer: the officer outside Carnegie Hall gives his random item once. He handed it out ten times, as he does with his ammo in the normal game.
 - Better AI: Parrots on Day 1 land somewhere new after each swoop instead of going back to the same spot. The menu now says that Better AI mainly affects groups.
+- Quick save works again with stacked items on Android, and where the game is started from a folder it can't write to. It said the game can't be saved right now.
 
 ## 0.19-beta
 

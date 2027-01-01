@@ -657,7 +657,11 @@ const MemCardSaveSupportData g_MemCardSaveSupportData __attribute__((used)) = {
 int Save_BuildCardFile(char *path) {
 #ifdef PE_MODS
     char mapped_save_path[4096];
-    Psyz_AdjustPath(mapped_save_path,path,sizeof mapped_save_path);
+    /* A quick save's name has no card device. Without one its companion file went to the working
+     * directory, where a phone or an installed game may not write, and the save was refused. */
+    char device_path[0x48];
+    snprintf(device_path,sizeof device_path,"%s%s",strncmp(path,"bu",2)?"bu00:":"",path);
+    Psyz_AdjustPath(mapped_save_path,device_path,sizeof mapped_save_path);
     if(pe_mod_save_path(mapped_save_path)<0)return -1;
 #endif
     u8 *resolved;
