@@ -83,10 +83,14 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **136 / 155 glyphs locked**, **19 pending**, across 1 locked
-main group (11 glyphs) and 40 locked subgroups (125 glyphs).
+Current lock status: **139 / 155 glyphs locked**, **16 pending**, across 1 locked
+main group (11 glyphs) and 41 locked subgroups (128 glyphs).
 
 Latest lock:
+- `11d_name_entry_jp_latin_selected` — glyphs `0x63` hiragana あ (v1),
+  `0x64` katakana ア (v1), `0x65` Latin capital A (v2): corrected from-scratch
+  unified trio selection, dark engraved silver/black style on transparent 64×64
+  cells. Group 11 complete (0 pending).
 - `11c_v3ai_port_interior_semi55` — glyphs `0x84` Port 1 and `0x85` Port 2
   memory-card port icons: V3AI cells with box interior background set to 55%
   alpha (`140/255`), numeral fill left unchanged (original cream/white),
