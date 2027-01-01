@@ -83,10 +83,16 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **115 / 155 glyphs locked**, **40 pending**, across 1 locked
-main group (11 glyphs) and 32 locked subgroups (104 glyphs).
+Current lock status: **116 / 155 glyphs locked**, **39 pending**, across 1 locked
+main group (11 glyphs) and 33 locked subgroups (105 glyphs).
 
 Latest lock:
+- `09e_full_ammo_f_svg_white_black_rework` — glyph `0x69` full-ammo F
+  rebuilt with Python/rsvg-convert from the exact original SVG vector glyph
+  (original SVG ×4 scale shown at 128×112, final 32×28 cell): flat white
+  `#FFFFFF` inner letter, flat black `#000000` outer outline, transparent
+  background, geometry pixel-identical to original native 4× (0 mask diffs).
+  Group 09 complete (0 pending).
 - `09d_round_label_v3ai` — glyph `0x96` save-slot Round label approved as
   V3AI unchanged (128×32). Group 09 now has 1 pending (`0x69`).
 - `09c_base_plus_pts_single_line_rework` — glyphs `0x87` BASE, `0x88` PLUS and
