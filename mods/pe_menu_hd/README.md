@@ -83,10 +83,15 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **132 / 155 glyphs locked**, **23 pending**, across 1 locked
-main group (11 glyphs) and 38 locked subgroups (121 glyphs).
+Current lock status: **134 / 155 glyphs locked**, **21 pending**, across 1 locked
+main group (11 glyphs) and 39 locked subgroups (123 glyphs).
 
 Latest lock:
+- `11b_off_on_progress_v2` — glyphs `0x82` OFF and `0x83` ON memory-card
+  progress blocks: from-scratch unified v2 pair (full-bleed opaque 64×32 tiles)
+  with OFF junk cleanup/neutral grey polish; verified in simulated 8-block
+  `MemCard_DrawProgress` row. Group 11 now has 5 pending
+  (`0x63, 0x64, 0x65, 0x84, 0x85`).
 - `11a_option_command_buttons_v3` — glyphs `0x60` ALL, `0x61` SEL., `0x62` END,
   `0x66` BS, `0x67` DEF: from-scratch unified buttons5 v3 selected;
   END uses hollow 0x60 box, BS has left-pointing black/gray triangle, DEF
