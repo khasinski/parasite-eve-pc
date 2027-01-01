@@ -83,10 +83,16 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **139 / 155 glyphs locked**, **16 pending**, across 1 locked
-main group (11 glyphs) and 41 locked subgroups (128 glyphs).
+Current lock status: **141 / 155 glyphs locked**, **14 pending**, across 1 locked
+main group (11 glyphs) and 42 locked subgroups (130 glyphs).
 
 Latest lock:
+- `12a_confusion_pair_0x6a_0x6e` — glyphs `0x6A` Confusion (V3AI
+  unchanged) and `0x6E` Confusion immunity: plain `?` replaced with the
+  `0x6A` spiral `?` at original scale/placement; smooth clean radial gray
+  interior; red prohibition ring/slash rebuilt without stray red pixels;
+  complete bottom dot asset composited on top of the red ring. Group 12 now
+  has 12 pending.
 - `03e_armor_effect_0x39_rework_r2` — glyph `0x39` Resist Darkness armor
   effect: reopened and relocked with the V3AI `0x6B` sunglasses asset replacing
   the old Boogu glasses (54×21 sprite at (56,13)); prohibition/plate/cell
