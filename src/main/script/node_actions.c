@@ -272,9 +272,10 @@ int Script_MoveTowardPoint(int **args) {
                                                    target_x, target_z, 1};
             if (PE_HOOK(PE_HOOK_BATTLE_SCRIPT_WAYPOINT, &waypoint) &&
                 (waypoint.x != target_x || waypoint.z != target_z) &&
-                Geo_PointInTri(face, (s16)(current_x >> 16), (s16)(current_z >> 16)) &&
-                Geo_PointInTri(face, (s16)(target_x >> 16), (s16)(target_z >> 16)) &&
-                Geo_PointInTri(face, (s16)(waypoint.x >> 16), (s16)(waypoint.z >> 16))) {
+                (waypoint.path_checked ||
+                 (Geo_PointInTri(face, (s16)(current_x >> 16), (s16)(current_z >> 16)) &&
+                  Geo_PointInTri(face, (s16)(target_x >> 16), (s16)(target_z >> 16)) &&
+                  Geo_PointInTri(face, (s16)(waypoint.x >> 16), (s16)(waypoint.z >> 16))))) {
                 target_x = waypoint.x;
                 target_z = waypoint.z;
                 unsigned word = (unsigned)(((uintptr_t)waypoint.next_instruction -

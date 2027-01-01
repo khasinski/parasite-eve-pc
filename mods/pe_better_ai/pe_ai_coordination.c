@@ -793,6 +793,46 @@ int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, Pe
     return pe_ai_propose_waypoint_env(actor, target, classify, profile, NULL, scale, out_x, out_z);
 }
 
+int pe_ai_landing_spot(const FieldActor *actor, const FieldActor *target, const PeAiProfile *profile,
+                       int home_x, int home_z, unsigned candidate, int *out_x, int *out_z)
+{
+    /* Widest turn first, then the other side, then smaller turns for tight rooms. */
+    static const double turns[] = {1.0, -1.0, 0.65, -0.65, 0.35, -0.35};
+    if (!profile || candidate >= sizeof turns / sizeof turns[0])
+        return 0;
+    const double hx = ((double)home_x - target->pos_x) / 65536.0;
+    const double hz = ((double)home_z - target->pos_z) / 65536.0;
+    const double home_dist = hypot(hx, hz);
+    if (home_dist < 1.0 || home_dist > profile->max_dist)
+        return 0;
+    /* Aya may have walked up to the old spot: land no closer than the archetype keeps. */
+    const double dist = home_dist < profile->min_dist ? profile->min_dist : home_dist;
+
+    /* Salts 30-31 are this function's own, so its rolls don't follow the steering ones. */
+    const double side = (actor_epoch_hash(actor, profile, 30u) & 1u) ? 1.0 : -1.0;
+    const double angle = PE_AI_PI / 3.0 * turns[candidate] * side *
+                         epoch_factor(actor, profile, 31u, profile->behavior_variance);
+    const double c = cos(angle), s = sin(angle);
+    const double x = (hx * c - hz * s) * dist / home_dist;
+    const double z = (hx * s + hz * c) * dist / home_dist;
+
+    for (const FieldActor *other = g_FieldActorListHead; other; other = other->next) {
+        if (other == actor || !live_battle_actor(other))
+            continue;
+        const double ox = ((double)other->pos_x - target->pos_x) / 65536.0;
+        const double oz = ((double)other->pos_z - target->pos_z) / 65536.0;
+        if (hypot(x - ox, z - oz) < profile->ally_repel_dist)
+            return -1;
+    }
+    const double next_x = target->pos_x + x * 65536.0;
+    const double next_z = target->pos_z + z * 65536.0;
+    if (next_x < INT32_MIN || next_x > INT32_MAX || next_z < INT32_MIN || next_z > INT32_MAX)
+        return -1;
+    *out_x = (int)next_x;
+    *out_z = (int)next_z;
+    return 1;
+}
+
 int pe_ai_spread_waypoint(const FieldActor *actor, const FieldActor *target, PeAiClassify classify,
                           int *out_x, int *out_z)
 {

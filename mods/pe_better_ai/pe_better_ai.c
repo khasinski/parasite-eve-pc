@@ -610,19 +610,65 @@ static unsigned classify_native_waypoint(const FieldActor *actor)
     return classify_native_attack(actor);
 }
 
+/* A flyer's way back from a swoop: script op 68 (move to point) to the spot it left. */
+static int is_flyer_return(const FieldActor *actor, const PeNativeWaypoint *waypoint)
+{
+    return (waypoint->instruction[0] & 0x1fff) == 68 &&
+           enemy_archetype(actor) == PE_AI_ARCH_SKIRMISHER;
+}
+
+/* The native move has no way round a wall, so sample the floor closely all the way. */
+static int flight_path_is_clear(const FieldActor *actor, int target_x, int target_z)
+{
+    const double dx = (double)target_x - actor->pos_x;
+    const double dz = (double)target_z - actor->pos_z;
+    const int steps = (int)(hypot(dx, dz) / 65536.0 / 32.0) + 1;
+    for (int i = 1; i <= steps; ++i) {
+        if (!point_on_walkable_floor((int)(actor->pos_x + dx * i / steps),
+                                     (int)(actor->pos_z + dz * i / steps)))
+            return 0;
+    }
+    return 1;
+}
+
+/* Land somewhere new after a swoop. The flyer is on top of Aya here, often while she still
+ * reels from the hit, so the approach steering (and its distance limits) never applied. */
+static int propose_landing(PeHookBattleScriptWaypoint *query, const FieldActor *actor, const FieldActor *aya)
+{
+    const PeAiProfile *profile = pe_ai_profile(enemy_archetype(actor));
+    if (!g_CollisionDb || g_CollisionDb->regionCount == 0)
+        return 0;
+    for (unsigned i = 0;; ++i) {
+        int x, z;
+        const int found = pe_ai_landing_spot(actor, aya, profile, query->x, query->z, i, &x, &z);
+        if (!found)
+            return 0;
+        if (found < 0 || !flight_path_is_clear(actor, x, z) || !point_in_camera_view(actor, x, z))
+            continue;
+        query->x = x;
+        query->z = z;
+        query->path_checked = 1;
+        return 1;
+    }
+}
+
 static int better_ai_native_waypoint(void *context, void *user)
 {
     PeHookBattleScriptWaypoint *query = context;
     const FieldActor *actor = query->actor;
     const FieldActor *aya = g_PlayerEntity;
     (void)user;
-    if (!s_enabled || !aya || aya->mode < 4 || g_BattleModeState != 0 || !actor->script_base)
+    if (!s_enabled || !aya || g_BattleModeState != 0 || !actor->script_base)
         return 0;
     const PeNativeWaypoint *waypoint = native_waypoint(actor, query->next_instruction);
     if (!waypoint ||
         (uintptr_t)query->next_instruction != (uintptr_t)actor->script_base +
             2 * waypoint->word + waypoint->instruction_words * sizeof(u32) ||
         memcmp(actor->script_base + 2 * waypoint->word, waypoint->instruction, waypoint->instruction_words * sizeof(u32)) != 0)
+        return 0;
+    if (is_flyer_return(actor, waypoint))
+        return propose_landing(query, actor, aya);
+    if (aya->mode < 4)
         return 0;
     query->require_original_inside = waypoint->require_original_inside;
     return propose_safe_waypoint(actor, aya, classify_native_waypoint,
@@ -735,11 +781,11 @@ static int better_ai_init(void)
     s_windup_marker = 1;
     s_intensity = PE_AI_INTENSITY_BALANCED;
     pe_menu_begin(PE_MENU_PAGE);
-    pe_menu_page(PE_PAGE_BETTER_AI, "Enemy coordination and windup warnings.", 50);
+    pe_menu_page(PE_PAGE_BETTER_AI, "Group tactics for regular enemies, and windup warnings.", 50);
     pe_menu_alias_setting(PE_MENU_PAGE "/" PE_PAGE_BETTER_AI "/Enabled",
                           PE_MENU_PAGE "/" PE_PAGE_COMBAT "/Better AI");
     if (pe_menu_register_toggle(PE_PAGE_BETTER_AI, "Enabled",
-            "Experimental. Regular enemies can space out attacks. Supported enemies can reposition or recheck range.",
+            "Experimental. Mainly affects groups: enemies spread out and take turns attacking. Lone enemies change little.",
             &s_enabled, NULL) != 0 ||
         pe_menu_register_choice(PE_PAGE_BETTER_AI, "Intensity",
             "Balanced: readable waves. Aggressive: faster, wider pincers. Relentless: EX-tuned high pressure.",
