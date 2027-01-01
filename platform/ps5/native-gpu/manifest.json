@@ -3870,7 +3870,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "112c325479e7bca95cec91d62883516d157b2d57ab0edc886564494b3baf0219"
+      "sha256": "158a19497d10367d3efac0c3e5dbc352228c0a284275016b7682e2264adab25c"
     },
     {
       "path": "include/pe_model_texture_pages.h",

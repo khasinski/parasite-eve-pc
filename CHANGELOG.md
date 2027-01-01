@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Saves from 0.18 where Aya lost stat points at level 99, or stopped at level 97 or 98 although she had the EXP for 99, are put right when you load them. Save once to keep it.
+- Better AI: Parrots on Day 1 land somewhere new after each swoop instead of going back to the same spot. The menu now says that Better AI mainly affects groups.
 
 ## 0.19-beta
 
