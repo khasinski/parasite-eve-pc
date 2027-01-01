@@ -84,12 +84,19 @@ do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
 Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
-main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 55 locked
+main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 56 locked
 subgroup revision directories including superseded history).
 
 All 155 glyphs are now locked.
 
 Latest lock:
+- `01i_beige_box_standard_items_r3` — rev 3 cleanup of Group 01 item icons on
+  the canonical 64×48 item tile: removed the small beige junk artifact at the
+  top-right edge of `0x08` (21 old beige border pixels accidentally restored in
+  r2), keeping the repaired crate outline/details; other cells carried unchanged
+  from r2. Supersedes `01i_beige_box_standard_items_r2` (r2 kept as history).
+  Atlas rebuilt (155/155 cells; 154 unique rectangles + identical `0x5F`/`0x86`
+  duplicate).
 - `01i_beige_box_standard_items_r2` — rev 2 repair of Group 01 item icons
   `0x00–0x1E` on the canonical 64×48 item tile: restored lost foreground
   outline/detail pixels on `0x04` rocket launcher and `0x08` ammo crate; all
