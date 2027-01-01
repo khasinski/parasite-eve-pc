@@ -49,7 +49,7 @@ format = 2
 [defaults]
 game = re2
 areas = rpd
-needs = mod.pe_rooms
+needs = mod.pe_import
 
 [caller leon]
 name = Leon
@@ -143,7 +143,6 @@ Every mod automatically gets a **`mod.<id>`** condition — if that mod is off o
 | `mod.pe_collection` | Bestiary / Collection is running |
 | `mod.pe_mutation` | Mitochondrial Mutation is running |
 | `mod.pe_randomizer` | Randomizer is running |
-| `mod.pe_rooms` | RE rooms / imported rooms mod is running |
 
 **Example:**
 ```ini

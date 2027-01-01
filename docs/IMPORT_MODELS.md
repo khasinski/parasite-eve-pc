@@ -18,7 +18,7 @@ always versioned, always with a reason when something is refused.
 
 | The problem | Example | Fix it in |
 |---|---|---|
-| **The reader reads the disc wrong** | a wrong texture/skeleton pairing, a wrong control code, the wrong section | **The reader** (`mods/pe_src_reN/`). Bump the reader's `.version` so stores re-read. Never work around a reading bug downstream. |
+| **The reader reads the disc wrong** | a wrong texture/skeleton pairing, a wrong control code, the wrong section | **The reader** (`mods/pe_src_<game>/`, or the add-on that brings the game). Bump the reader's `.version` so stores re-read. Never work around a reading bug downstream. |
 | **The data is true to the game but awkward to use** | placeholder (stub) parts, degenerate faces, faces outside the texture, scale, facing (RE models face −z) | **The fit layer** (`mods/import/core/pe_imp_fit.c`, see below). Applied per use, on a copy. |
 | **One consumer can't take it** | a costume texture holds 2 pages and 16 colours per group; the costume builder is rigid-only | **That consumer's builder** (`pe_wardrobe/pe_skin_build.c`, `pe_enemy_import/`). Convert it, or refuse with a reason. |
 | **One asset needs a person's call** | "this 15-bone model isn't a person", a height or name override | **A data table** in the game module, like the naming tables (`g_re2_naming`, `pe_imp_set_naming`). Not code. |
@@ -28,16 +28,10 @@ wrong bones) is a bug players see.
 
 ## Every fix, step by step
 
-1. **Measure it.** Add the check to the model audit (`tests/pe_model_audit.c`) and run it, so you
-   know how many models are affected before changing anything:
-
-   ```bash
-   cmake --build build-mods --target test-mod-model-audit
-   ```
-
-   Then run `build-mods/mods/test-mod-model-audit.exe` with `PE_TEST_RE1_DISC`,
-   `PE_TEST_RE2_DISC`, `PE_TEST_RE3_DISC` set to your own disc images (any subset) and
-   `PE_AUDIT_OUT` to where the CSV should go.
+1. **Measure it.** Count how many models are affected before changing anything: run the reader
+   over every model on your own discs and write what you measure to a CSV. The model audit that
+   did this for Resident Evil 1-3 (`pe_model_audit.c`, `PE_TEST_RE1/2/3_DISC`, `PE_AUDIT_OUT`)
+   moved with those readers to the Resident Evil add-on (khasinski/pe-mod-resident-evil).
 2. **Decide:** fix it or refuse it. Write the reason down in the code comment.
 3. **Implement it in the right layer** (table above).
 4. **Test it.**
@@ -120,7 +114,7 @@ Consumers keep their own last checks (as `texture_fits` in the costume builder) 
 fit layer blindly. A model that fails to load at runtime falls back to Aya's default; it never
 blocks a save or a room.
 
-Tests: `test-mod-fit` (made-up models: every rule and refusal, no disc). The model audit has a
+Tests: `test-mod-fit` (made-up models: every rule and refusal, no disc). The model audit (now in the Resident Evil add-on) has a
 `wearable` column with each refusal's reason.
 
 On the discs (RE1 DC, RE2 disc 1, RE3), wearable:

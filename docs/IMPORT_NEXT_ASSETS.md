@@ -2,6 +2,8 @@
 
 Research baseline: `786ac4fd8`. This survey covers the tested local PS1 images and the importer at that commit. No game assets, captures, or extracted output are included.
 
+The Resident Evil and Dino Crisis readers this survey names (`mods/pe_src_re1`, `pe_src_re2`, `pe_src_re3`, `pe_src_dc1`) and the room preview (`mods/pe_rooms`) have since left this repository: those games come as add-ons now. The paths below are as they were at the baseline.
+
 ## RE2 music source implementation
 
 The RE2 PS1 `COMMON/SOUND/*.BGM` reader uses the footer offsets to preserve one or

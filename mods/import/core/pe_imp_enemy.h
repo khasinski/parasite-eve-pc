@@ -1,7 +1,7 @@
 #ifndef PE_IMP_ENEMY_H
 #define PE_IMP_ENEMY_H
 /* An enemy profile: how a source game's monster fights in the host game. Data owned by the source
- * game's mod (pe_src_re3 holds Nemesis's), the counterpart of a rig for costumes; the host's enemies
+ * game's mod or add-on (the Resident Evil add-on holds Nemesis's), the counterpart of a rig for costumes; the host's enemies
  * builder (PE1: pe_enemy_import) turns the asset's Model + Animation + sounds into an enemy pack.
  * Sizes are in the host's field units: the host says how big a person is there (see
  * pe_imp_enemy_defaults). The profile's balance (hp, speed, radius) is PE1's battle format today. */
