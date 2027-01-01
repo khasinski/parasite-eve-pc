@@ -83,13 +83,18 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **101 / 155 glyphs locked**, **54 pending**, across 1 locked
-main group (11 glyphs) and 27 locked subgroups (90 glyphs).
+Current lock status: **107 / 155 glyphs locked**, **48 pending**, across 1 locked
+main group (11 glyphs) and 28 locked subgroups (96 glyphs).
 
 Latest lock:
+- `08a_small_stat_labels_green_rework` — glyphs `0x7C–0x81` small stat labels
+  unified in v7: shared sampled palettes, clean ribbons derived from `0x7E`
+  BULLETS / `0x7F` DEFENSE removing horizontal/vertical blend lines and artifacts,
+  RANGE spacing tightened around A, ATTACK TT gap reduced to 2px with dark-green
+  outline/plate cleanup. Group 08 complete (0 pending).
 - `06d_panel_tiles_v3ai` — glyphs `0x68` blank slot tile, `0x78` solid grey
   square, `0x7A` pale horizontal divider bar approved as V3AI unchanged.
-  `06_panels_frames_slots` is now complete (0 pending).
+  `06_panels_frames_slots` complete (0 pending).
 - `06c_panel_barfill_0x48_rework` — glyph `0x48` stat/level bar gradient
   fill slices reconstructed as Sample A native-grid faithful HD: exact 6×7
   column grid (3 gold/olive empty cols, 3 green filled cols), flat 4px columns
