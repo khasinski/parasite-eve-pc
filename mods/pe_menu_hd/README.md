@@ -83,10 +83,14 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **152 / 155 glyphs locked**, **3 pending**, across 1 locked
-main group (11 glyphs) and 44 locked subgroups (141 glyphs).
+Current lock status: **154 / 155 glyphs locked**, **1 pending**, across 1 locked
+main group (11 glyphs) and 46 locked subgroups (143 glyphs).
 
 Latest lock:
+- `13a_aya_portrait_0x47_v3ai` — glyph `0x47` Aya Brea 32×32 8bpp
+  portrait: V3AI cell locked unchanged (128×128 cell).
+- `12d_darkness_0x6b_v3ai` — glyph `0x6B` Darkness battle status icon:
+  V3AI cell locked unchanged (64×64 cell). Group 12 complete (0 pending).
 - `12c_status_medallions_v3ai_batch` — glyphs `0x6D` Poison, `0x6F`
   Darkness immunity, `0x70` Stiffness immunity, `0x71` Poison immunity, `0x72`
   Defense down, `0x73` Haste, `0x74` Gene Heal, `0x75` Preraise, `0x76`
