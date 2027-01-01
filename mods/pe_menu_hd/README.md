@@ -84,11 +84,29 @@ do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
 Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
-main group (11 glyphs) and 47 locked subgroups (144 glyphs).
+main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 53 locked
+subgroup revision directories including superseded history).
 
 All 155 glyphs are now locked.
 
 Latest lock:
+- `01i_beige_box_standard_items` — Group 01 item icons `0x00–0x1E` (31 glyphs)
+  standardized onto the locked canonical 64×48 beige item tile
+  (`bg_item_tile_hd_64x48.png`): all old/non-standard beige tiles replaced while
+  preserving foreground art, positions, palettes and dimensions. `0x02`/`0x03`/
+  `0x05` rebuilt from their locked transparent source sprites, `0x06`/`0x10`
+  matted with a per-cell beige background model, already-canonical cells copied
+  unchanged, and `0x1A` (transparent non-beige number card) unchanged. Supersedes
+  01a–01h and the Group 01 part of `14_handgun_motif` (old dirs kept as history).
+- `03j_beige_box_standard_badges` — Group 03 equipment effect badges
+  `0x23–0x45` (35 glyphs) standardized onto the locked canonical 128×48 badge
+  plate (`bg_badge_plate_hd_128x48.png`): 18 old-box cells rebuilt with
+  foreground preserved and 17 already-canonical cells unchanged. Supersedes
+  03a–03i and the Group 03 part of `14_handgun_motif` (old dirs kept as
+  history). Atlas rebuilt (155/155 cells; 154 unique rectangles + identical
+  `0x5F`/`0x86` duplicate) and verified in the real game with HD Menu Atlas
+  active (tpage 0007, menu screenshot in
+  `menu_hd/v4_local/beige_box_standardization/real_game_verify/`).
 - `13b_game_over_logo_0x8b_v3ai` — glyph `0x8B` Game Over logo:
   all from-scratch rework samples rejected; V3AI cell locked unchanged
   (480×96 cell, original 120×24 ×4). Group 13 complete; atlas complete
