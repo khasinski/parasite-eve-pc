@@ -83,8 +83,12 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **139 / 155 glyphs locked**, **16 pending**, across 1 locked
-main group (11 glyphs) and 41 locked subgroups (128 glyphs).
+Current lock status: **138 / 155 glyphs locked**, **17 pending**, across 1 locked
+main group (11 glyphs) and 40 locked subgroups (127 glyphs).
+
+Reopened for revision:
+- `0x39` Resist Darkness armor effect — old `03e_armor_effect_0x39_rework`
+  retained as history; sunglasses replacement with the V3AI `0x6B` asset in progress.
 
 Latest lock:
 - `11d_name_entry_jp_latin_selected` — glyphs `0x63` hiragana あ (v1),
