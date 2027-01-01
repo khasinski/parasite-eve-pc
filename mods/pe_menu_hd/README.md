@@ -83,10 +83,14 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **123 / 155 glyphs locked**, **32 pending**, across 1 locked
-main group (11 glyphs) and 35 locked subgroups (112 glyphs).
+Current lock status: **125 / 155 glyphs locked**, **30 pending**, across 1 locked
+main group (11 glyphs) and 36 locked subgroups (114 glyphs).
 
 Latest lock:
+- `10c_stacked_sheets_ctx_v3` — glyphs `0x5F` stacked-sheets icon and its
+  duplicate `0x86`: selected in-game-context trio sample v3 (records/files
+  tray), unified HD metallic style; both duplicate cells byte-identical.
+  Group 10 now has 2 pending (`0x56, 0x59`).
 - `10b_tab_pistol_pair_scratch_v3` — glyphs `0x58` Weapon tab and `0x5D`
   Tune-up tab: from-scratch unified pair v3 generated together in one Boogu
   pass (identical pistol in both; `0x5D` adds full wrench behind), bilinear
