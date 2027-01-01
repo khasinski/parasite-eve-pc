@@ -83,10 +83,12 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **114 / 155 glyphs locked**, **41 pending**, across 1 locked
-main group (11 glyphs) and 31 locked subgroups (103 glyphs).
+Current lock status: **115 / 155 glyphs locked**, **40 pending**, across 1 locked
+main group (11 glyphs) and 32 locked subgroups (104 glyphs).
 
 Latest lock:
+- `09d_round_label_v3ai` — glyph `0x96` save-slot Round label approved as
+  V3AI unchanged (128×32). Group 09 now has 1 pending (`0x69`).
 - `09c_base_plus_pts_single_line_rework` — glyphs `0x87` BASE, `0x88` PLUS and
   `0x8A` pts. unified with the single-line Boogu v3 workaround: one generated
   transparent line `BASE PLUS pts.` cut into three pieces and rebuilt into the
