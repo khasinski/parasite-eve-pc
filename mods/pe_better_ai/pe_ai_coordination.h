@@ -133,6 +133,10 @@ int pe_ai_propose_waypoint_env(const FieldActor *actor, const FieldActor *target
                                int *x, int *z);
 int pe_ai_propose_waypoint(const FieldActor *actor, const FieldActor *target, PeAiClassify classify,
                            const PeAiProfile *profile, double scale, int *x, int *z);
+/* Landing spots for a flyer leaving a swoop: its old spot turned around the target. Candidates
+ * run from 0 in order of preference: 1 a spot, -1 this one is taken, 0 no more to try. */
+int pe_ai_landing_spot(const FieldActor *actor, const FieldActor *target, const PeAiProfile *profile,
+                       int home_x, int home_z, unsigned candidate, int *x, int *z);
 int pe_ai_spread_waypoint(const FieldActor *actor, const FieldActor *target, PeAiClassify classify,
                           int *x, int *z);
 

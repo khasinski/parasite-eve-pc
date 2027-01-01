@@ -13,7 +13,7 @@
 #include "pe_mod_core.h"
 #include "pe_mod_menu.h"
 
-enum { PE_MAX_ROWS = 512, PE_MAX_TICKS = 64, PE_MAX_SAVED = 1024 };
+enum { PE_MAX_ROWS = 1024, PE_MAX_TICKS = 64, PE_MAX_SAVED = 1024 };
 
 static PeMenuRow s_rows[PE_MAX_ROWS];
 static int s_row_count;

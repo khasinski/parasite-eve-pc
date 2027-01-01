@@ -35,7 +35,7 @@ Open **F1 → PE Enhancements → Combat**. Each of these features has its own *
 
 ### Better AI
 
-Load **PE Enhancements: Better AI** in Manage mods, then open **Combat → Better AI**. Compatible regular enemies can spread out, coordinate their attacks, reposition, or check their range before attacking. The **Windup marker** is on by default and shows a yellow exclamation mark above an enemy during a recognized windup.
+Load **PE Enhancements: Better AI** in Manage mods, then open **Combat → Better AI**. It mainly affects groups: compatible regular enemies can spread out, take turns attacking, reposition, or check their range before attacking. Lone enemies change little. Parrots land somewhere new after each swoop. Attack speed and damage stay as in the original game, and so do the pauses between attacks. The **Windup marker** is on by default and shows a yellow exclamation mark above an enemy during a recognized windup.
 
 | Intensity | What changes |
 | --- | --- |

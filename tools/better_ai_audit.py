@@ -28,6 +28,53 @@ def roster() -> dict[int, set[tuple[int, str, bool]]]:
     return result
 
 
+def constant_locals(script: list[Instr]) -> dict[int, set[int]]:
+    """Actor variables the script only ever sets to immediate values, and those values (with 0,
+    which they start at). Any use not known to be a plain read may write, and rules one out."""
+    reads = {5: (0,), 9: (2, 3), 10: (1,), 29: (0, 1)}
+    values, unknown = defaultdict(lambda: {0}), set()
+    for op in script:
+        for index, (arg, mode) in enumerate(zip(op.args, op.modes)):
+            if mode != 1:
+                continue
+            if op.op == 10 and index == 0 and op.imm(1) is not None:
+                values[arg].add(op.imm(1))
+            elif index not in reads.get(op.op, ()):
+                unknown.add(arg)
+    return {local: known for local, known in values.items() if local not in unknown}
+
+
+def reachable_words(script: list[Instr]) -> set[int]:
+    """Words of the script that can run. The engine only enters a script at its start or at a word
+    one of its own opcodes names, so follow those, and skip a switch case whose variable never
+    takes that value."""
+    targets = {0: 0, 5: 1, 18: 0, 20: 1, 29: 2}  # opcode -> argument naming a script word
+    ends = (0, 32)                               # jump, end of node
+    base = script[0].at
+    words = [(op.at - base) // 2 for op in script]
+    by_word = {word: index for index, word in enumerate(words)}
+    constants = constant_locals(script)
+    pending, seen = [0], set()
+    while pending:
+        index = pending.pop()
+        while index < len(script) and index not in seen:
+            seen.add(index)
+            op = script[index]
+            if op.op in targets:
+                target = op.imm(targets[op.op])
+                if target is None:
+                    return set(words)  # computed address: anything may run
+                if target in by_word:
+                    pending.append(by_word[target])
+            if op.op in ends:
+                break
+            if op.op == 29 and op.modes[0] == 1 and op.imm(1) is not None and \
+                    op.args[0] in constants and op.imm(1) not in constants[op.args[0]]:
+                break  # this case never matches, so the branch is always taken
+            index += 1
+    return {words[index] for index in seen}
+
+
 def standard_attack_count(script: list[Instr]) -> int:
     records = {
         op.imm(0)
@@ -1111,6 +1158,10 @@ def audit(game: Game) -> dict:
             wps = approved_waypoints(script, name, ex) if script else []
             for wp in wps:
                 wp["template"] = classify_waypoint_template(name, ex, wp)
+            ranges = approved_ranges(script, name, ex)
+            live = reachable_words(script) if script else set()
+            unreachable = [wp for wp in wps if wp["word"] not in live] + \
+                          [item for item in ranges if item["jump_word"] not in live]
             rows.append({
                 "room": room,
                 "model": model,
@@ -1119,8 +1170,9 @@ def audit(game: Game) -> dict:
                 "standard_attack_records": standard_attack_count(script),
                 "waypoint_candidates": waypoint_candidates(script) if script else [],
                 "range_candidates": range_candidates(script) if script else [],
-                "approved_waypoints": wps,
-                "approved_ranges": approved_ranges(script, name, ex),
+                "approved_waypoints": [wp for wp in wps if wp["word"] in live],
+                "approved_ranges": [item for item in ranges if item["jump_word"] in live],
+                "unreachable": unreachable,
             })
     return {
         "rooms": len(catalog),
@@ -1132,9 +1184,10 @@ def audit(game: Game) -> dict:
         "approved_waypoint_registrations": sum(len(row["approved_waypoints"]) for row in rows),
         "approved_range_combinations": sum(bool(row["approved_ranges"]) for row in rows),
         "approved_range_registrations": sum(len(row["approved_ranges"]) for row in rows),
+        "unreachable_registrations": sum(len(row["unreachable"]) for row in rows),
         "templates": template_summary(rows),
         "review_groups": review_groups(rows),
-        "note": "Only approved layout matches emit runtime registrations.",
+        "note": "Only approved layout matches that can run emit runtime registrations.",
         "actors": rows,
     }
 

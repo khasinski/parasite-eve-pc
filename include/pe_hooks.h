@@ -200,6 +200,7 @@ typedef struct PeHookBattleScriptWaypoint {
     const unsigned char *next_instruction;
     int x, z;
     int require_original_inside;
+    int path_checked; /* the hook checked the whole path's floor: a direct move may leave its floor triangle */
 } PeHookBattleScriptWaypoint;
 
 typedef struct PeHookMoveResolved {

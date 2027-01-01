@@ -10,3 +10,8 @@ M183 0x278 0x3e7 gate win keys=all press at=40,3442,0 open=+9AC flag=V0x36|0x800
 M116 0x88 0x74 gate win keys=all press at=@2,0 want=+490 seed=245,2 bag=full has=16 id=gift-fullbag-m116
 # The ending (pe_rand_finish_scene): M431 at story 0x2f4 wipes the taken bits, then sends the cleared command (+2C7C).
 M431 0x2f4 0x0 V0x2c=0x20 gate ran=+2C7C clear=V0x2c|0x20 seed=245,2
+# The officer outside Carnegie Hall (spot 0) gives once (pe_rand_officer); the game's own count (V0x1a) lets him give ten times.
+# A save from before this, where he already gave three, gets nothing more either.
+M001 0x30 0x0 gate win keys=all press at=@4,0 want=+13E4 seed=245,2 id=officer-first
+M001 0x30 0x0 V0x1a=0x1 gate win keys=all press at=@4,0 never=+13E4 seed=245,2 id=officer-done
+M001 0x30 0x0 V0x1a=0x3 gate win keys=all press at=@4,0 never=+13E4 seed=245,2 id=officer-old-save
