@@ -4150,7 +4150,7 @@
     },
     {
       "path": "mods/host/pe_mod_menu.c",
-      "sha256": "938f3829a9913112b1b0dfa3c18499d39c1a11522d294d766c752756c8208388"
+      "sha256": "e3046830840237f7681f65bc75d6fa92b4aab7ef904e9e35ad0f3a3c47a7a540"
     },
     {
       "path": "mods/host/pe_mod_menu.h",
