@@ -83,10 +83,17 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
-Current lock status: **116 / 155 glyphs locked**, **39 pending**, across 1 locked
-main group (11 glyphs) and 33 locked subgroups (105 glyphs).
+Current lock status: **121 / 155 glyphs locked**, **34 pending**, across 1 locked
+main group (11 glyphs) and 34 locked subgroups (110 glyphs).
 
 Latest lock:
+- `10a_menu_tab_letter_icons` — glyphs `0x57` P.E, `0x5A` ESC, `0x5B` SYS,
+  `0x5C` SORT, `0x5E` B.P: retained V3AI bottom icon layers (bars, arrow,
+  gamepad, toggle, gauge), replaced text with a unified single-line Boogu
+  lettering pass cut into five labels with shared palette ramp
+  `#312121 → #9C9C94 → #C6C6BD`, uniform scale/alignment, and text layer
+  composited on top of the bottom icons. Group 10 now has 6 pending
+  (pictogram/non-lettered icons).
 - `09e_full_ammo_f_svg_white_black_rework` — glyph `0x69` full-ammo F
   rebuilt with Python/rsvg-convert from the exact original SVG vector glyph
   (original SVG ×4 scale shown at 128×112, final 32×28 cell): flat white
