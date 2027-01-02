@@ -391,8 +391,9 @@ Latest lock:
 - PsyZ page-HD holds separate active pages (one 2048×2048 page and several
   1024×1024 pages), so **HD HUD** and **HD Menu** can both be active at once:
   the field menu shows the HD menu atlas and the HD HP/PE status panel
-  simultaneously; battles show the HD HUD while the menu page stands down
-  until the next field frame.
+  simultaneously, and battles keep both pages available so the HD HUD and the
+  battle result/item-reward screens (which draw from the menu page) all use
+  HD assets.
 - Texture-windowed page draws (the game's `Draw_AllocColorGradient` popup/
   scrollbar tiled swatch) stay on the native page path so the 32×32 texture
   window is respected instead of showing the whole HD page behind popup panels.

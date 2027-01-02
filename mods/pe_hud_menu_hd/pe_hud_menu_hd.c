@@ -223,8 +223,8 @@ static void update_hud_page(void) {
     }
 }
 
-static void update_menu_page(int in_battle) {
-    if (s_menu_enabled && !in_battle) {
+static void update_menu_page(void) {
+    if (s_menu_enabled) {
         (void)ensure_menu_page();
     } else if (s_menu_page_hd_ready) {
         Psyz_GpuClearPageHd(GetTPage(0, 0, 0x1C0, 0));
@@ -241,7 +241,7 @@ static int on_battle_hud(void *ctx, void *user) {
 static int on_frame(void *ctx, void *user) {
     (void)ctx; (void)user;
     update_hud_page();
-    update_menu_page(pe_in_battle());
+    update_menu_page();
     return 0;
 }
 
@@ -250,7 +250,7 @@ static int on_frame(void *ctx, void *user) {
 static int on_title_frame(void *ctx, void *user) {
     (void)ctx; (void)user;
     update_hud_page();
-    update_menu_page(0);
+    update_menu_page();
     return 0;
 }
 
@@ -261,7 +261,7 @@ static int on_title_frame(void *ctx, void *user) {
 static int on_menu_draw(void *ctx, void *user) {
     (void)ctx; (void)user;
     update_hud_page();
-    update_menu_page(pe_in_battle());
+    update_menu_page();
     return 0;
 }
 
