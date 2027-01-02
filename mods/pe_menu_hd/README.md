@@ -88,12 +88,24 @@ do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
 Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
-main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 56 locked
+main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 58 locked
 subgroup revision directories including superseded history).
 
 All 155 glyphs are now locked.
 
 Latest lock:
+- `11a_option_command_buttons_v4` — rev 4 rework of `0x62` END box: text layer
+  kept and shifted +2 px right to center at 31.5; bottom box replaced the rounded
+  bubble with a 4× square beveled frame matching the original 10×5 native
+  footprint (`x=12..51`, `y=36..55`) with dark top/left and pale bottom/right
+  edges and transparent interior. Other four cells carried unchanged from v3.
+  Supersedes `11a_option_command_buttons_v3` (kept as history).
+- `10a_menu_tab_letter_icons_r3` — rev 3 rework of `0x5C` SORT bottom box:
+  text/backing kept; new 4× square split box matching the original 10×5 native
+  footprint (`x=12..51`, `y=36..55`) with filled dark left half (`x=16..31`),
+  transparent right half, greenish-gray bottom bevel under the filled half and
+  pale beveled bottom/right edges. Other four cells carried unchanged from r2.
+  Supersedes `10a_menu_tab_letter_icons_r2` (kept as history).
 - `01i_beige_box_standard_items_r3` — rev 3 cleanup of Group 01 item icons on
   the canonical 64×48 item tile: removed the small beige junk artifact at the
   top-right edge of `0x08` (21 old beige border pixels accidentally restored in
