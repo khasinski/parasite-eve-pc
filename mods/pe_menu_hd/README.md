@@ -88,12 +88,18 @@ do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
 Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
-main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 58 locked
+main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 59 locked
 subgroup revision directories including superseded history).
 
 All 155 glyphs are now locked.
 
 Latest lock:
+- `07_menu_word_labels_gold_r2` — rev 2 cleanup of `0x94` EQUIPMENT: removed
+  the stray outer-tail gold/gray flecks on the Q (pixels to the right of the main
+  tail, restored to solid outline RGB `34,29,14`); main Q body, inner tail, text
+  and ribbon preserved. Other ten menu-word cells carried unchanged from
+  `07_menu_word_labels_gold`. Supersedes `07_menu_word_labels_gold` (kept as
+  history).
 - `11a_option_command_buttons_v4` — rev 4 rework of `0x62` END box: text layer
   kept and shifted +2 px right to center at 31.5; bottom box replaced the rounded
   bubble with a 4× square beveled frame matching the original 10×5 native
