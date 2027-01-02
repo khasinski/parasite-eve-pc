@@ -122,7 +122,7 @@ do not publish game-derived artwork). The authoritative ledger is
 `v4_locked` ledger).
 
 Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
-main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 65 locked
+main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 66 locked
 subgroup revision directories including superseded history).
 
 All 155 glyphs are now locked. The compiled v5 page, release manifest, and
@@ -144,6 +144,12 @@ Latest lock:
   Items** row uses the original beveled tile layout in HD. Other 30 item
   cells carried unchanged from r3. Supersedes
   `01i_beige_box_standard_items_r3` (kept as history).
+- `10a_menu_tab_letter_icons_r6` — rev 6 spacing polish of `0x57` P.E:
+  kept the r5 size/vertical placement and approved HD bar, moved P and E
+  closer together to a compact 4px gap (P `x=14..30`, E `x=34..50` at 4×,
+  centered in the cell); period remains removed. Other four cells carried
+  unchanged from r5. Supersedes `10a_menu_tab_letter_icons_r5` (kept as
+  history).
 - `10a_menu_tab_letter_icons_r5` — rev 5 rework of `0x57` P.E: removed the
   period/dot and its backing, scaled the approved HD P/E lettering up to the
   original bright layout boxes (P `x=3..7`, E `x=9..13`, `y=2..8` at 4×) and
