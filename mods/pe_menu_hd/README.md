@@ -71,11 +71,13 @@ pe_menu_hd: HD menu atlas active: tpage 0007, CLUT rows 34-253
 - The generator also writes the editable vector source
   `menu_page/menu_page_hd_clean.svg` (1024×1024 viewBox), which can be imported
   into Inkscape or Blender. The mod accepts either 1024×1024 or 2048×2048 pages.
-- No page windows: texel `(u,v)` maps directly to HD pixel `(u*4,v*4)`, so the
-  same single image serves all 92 glyph CLUTs and the portrait.
-- Transparency follows PS1 non-blended sprites: palette word `0x0000` is see-through,
-  any non-zero palette entry is opaque (item icons with an opaque backdrop and Aya's
-  portrait keep their backgrounds).
+- No page windows: texel `(u,v)` maps directly to the HD page at
+  `page_size / 256` pixels per native texel (4 pixels at 1024×1024, 8 at
+  2048×2048), so the same single image serves all 92 glyph CLUTs and the portrait.
+- The HD material uses premultiplied alpha and full-coverage mode draws that
+  authored alpha directly. The native fallback keeps PS1 palette transparency
+  (`0x0000` see-through, non-zero palette entries opaque), so item icons with an
+  opaque backdrop and Aya's portrait keep their backgrounds.
 - CLUT rows 34 and 227–253 are embedded in the page and are never drawn as texture.
 
 ## Locked HD asset subsets

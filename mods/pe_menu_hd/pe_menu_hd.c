@@ -1,7 +1,8 @@
 /* HD Menu Atlas mod: show the 4x HD menu/system texture page (PE.IMG entry 9,
- * tpage 0x07, CLUT rows 34 + 227..253) through PsyZ's page-HD path. The
- * upscaled page images are private local assets under extracted_assets/
- * (git-ignored); no game data lives in the repository.
+ * tpage 0x07, CLUT rows 34 + 227..253) through PsyZ's opt-in full-coverage
+ * page-HD path (PSYZ_PAGE_HD_FULL_COVERAGE). The upscaled page images are
+ * private local assets under extracted_assets/ (git-ignored); no game data
+ * lives in the repository.
  *
  * The renderer keeps one HD texture page at a time, so while a battle is
  * running (pe_in_battle()) this mod stands down and lets pe_hud_hd own the
