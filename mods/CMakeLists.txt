@@ -8,7 +8,7 @@ set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_r
 if(NOT PE_PS5_GAME)
     list(PREPEND pe_default_mods pe_assets pe_addons)   # pe_addons before the source games
     list(REMOVE_ITEM pe_default_mods pe_import)
-    list(APPEND pe_default_mods pe_src_ff7 pe_src_glb pe_import pe_lang pe_fonts pe_hd_menu pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
+    list(APPEND pe_default_mods pe_src_ff7 pe_src_glb pe_import pe_lang pe_fonts pe_hd_menu pe_hud_menu_hd pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
 endif()
 set(PE_MOD_LIST ${pe_default_mods} CACHE STRING "Mods built into the game (folder names)")
 
