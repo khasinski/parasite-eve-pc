@@ -88,12 +88,17 @@ do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
 Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
-main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 60 locked
+main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 61 locked
 subgroup revision directories including superseded history).
 
 All 155 glyphs are now locked.
 
 Latest lock:
+- `10d_items_armor_ctx_v3` — rev 3 centering of `0x56` ITEM BOX / Items tab
+  icon: shifted right +5 px inside the 64×64 cell so the main case body is
+  horizontally centered in the 16×16 tile (solid bbox `x=11..51`, center `31`
+  vs cell center `31.5`); artwork/palette/alpha and `0x59` Armor cell unchanged.
+  Supersedes `10d_items_armor_ctx_v2` (kept as history).
 - `07_menu_word_labels_gold_r3` — rev 3 stylistic contour cleanup of `0x93`
   BONUS POINT: smoothed the dark outline top ridge above the `INT` letters to a
   clean flat contour (`x=165..222`, solid outline top `y=12` with matching 51%
