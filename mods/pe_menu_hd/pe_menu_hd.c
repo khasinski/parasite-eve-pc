@@ -115,21 +115,16 @@ static int ensure_page_hd(void) {
 
     Psyz_GpuSetSpriteAtlasesEnabled(1);
     page = GetTPage(0, 0, 0x1C0, 0); /* VRAM page (448,0), 4bpp: tpage 0x07 */
-    if (Psyz_GpuSetPageHd(page, CLUT_Y0, CLUT_Y1, s_page_hd.rgba, s_page_ref.rgba,
-                          s_page_hd.w, s_page_hd.h, s_page_hd.w * 4) != 1) {
-        pe_mod_log(MOD_ID, "Psyz_GpuSetPageHd failed for tpage %04x", page);
+    if (Psyz_GpuSetPageHdEx(page, CLUT_Y0, CLUT_Y1, s_page_hd.rgba, s_page_ref.rgba,
+                            s_page_hd.w, s_page_hd.h, s_page_hd.w * 4,
+                            PSYZ_PAGE_HD_FULL_COVERAGE) != 1) {
+        pe_mod_log(MOD_ID, "Psyz_GpuSetPageHdEx failed for tpage %04x", page);
         return 0;
     }
     Psyz_GpuSetPageHdWindows(NULL, 0); /* the page uses native UVs directly */
     s_page_hd_ready = 1;
     pe_mod_log(MOD_ID, "HD menu atlas active: tpage %04x, CLUT rows %u-%u", page, CLUT_Y0, CLUT_Y1);
     return 1;
-}
-
-static int on_scene_start(void *ctx, void *user) {
-    (void)ctx; (void)user;
-    s_page_hd_ready = 0; /* PsyZ resets sprite/page atlases on room loads. */
-    return 0;
 }
 
 static int on_frame(void *ctx, void *user) {
@@ -152,7 +147,6 @@ static int on_frame(void *ctx, void *user) {
 
 static int menu_hd_init(void) {
     (void)load_page_images();
-    pe_hook_add(PE_HOOK_SCENE_START, on_scene_start, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME, on_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_menu_begin("HD Menu Atlas");
     pe_menu_register_toggle(0, "HD Menu Atlas",

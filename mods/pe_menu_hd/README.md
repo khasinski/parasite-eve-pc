@@ -7,8 +7,10 @@ Game Over, and the 32×32 8bpp Aya portrait overlay (glyph `0x47`, tpage `0x87`)
 
 ## Requirements
 
-- A mod-enabled build with the PsyZ full-coverage page-HD renderer changes
-  (page HD alpha preservation, `hdUV.z = 8` mode, page-HD sprite path).
+- A mod-enabled build with the PsyZ opt-in full-coverage page-HD renderer changes
+  (`Psyz_GpuSetPageHdEx(..., PSYZ_PAGE_HD_FULL_COVERAGE)` from companion PR
+  khasinski/parasite-eve-psyz#58: page HD alpha preservation, `hdUV.z = 8` mode,
+  page-HD sprite path).
 - `internal_resolution >= 2` (4× recommended).
 - Generated page images:
   - `menu_page_hd_clean.png` (1024×1024 premultiplied-alpha RGBA material)
@@ -296,8 +298,11 @@ Latest lock:
 
 ## Compatibility
 
-- When both **HD HUD** and **HD Menu Atlas** are enabled, the renderer keeps one HD
-  page at a time: battles belong to `pe_hud_hd`, field/menus to `pe_menu_hd`.
+- PsyZ keeps one HD texture page active at a time. HD Menu Atlas stands down during
+  battles so `pe_hud_hd` can show the battle HUD; the menu page resumes on the next
+  field frame. Both mods also draw different pages in the field menu (menu glyphs vs
+  the HP/PE status panel), so they cannot both be active there at once until multi-page
+  support exists.
 - Texture-windowed page draws (the game's `Draw_AllocColorGradient` popup/scrollbar
   tiled swatch) stay on the native page path so the 32×32 texture window is respected
   instead of showing the whole HD page behind popup panels.
