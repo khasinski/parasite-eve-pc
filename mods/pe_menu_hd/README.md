@@ -91,7 +91,7 @@ do not publish game-derived artwork). The authoritative ledger is
 `v4_locked` ledger).
 
 Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
-main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 63 locked
+main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 64 locked
 subgroup revision directories including superseded history).
 
 All 155 glyphs are now locked. The compiled v5 page, release manifest, and
@@ -99,6 +99,12 @@ original-vs-v5 A/B sheets are kept locally under
 `menu_hd/v5_release/` and `menu_hd/comparisons/`.
 
 Latest lock:
+- `03j_beige_box_standard_badges_r3` — rev 3 fix of `0x32` Steal and
+  `0x33` Steal on Attack: the right-side tonfa foreground is mirrored
+  horizontally in place around its own bbox centre so it points left like
+  the original glyphs; canonical 128×48 badge plate and bag/arrow-or-burst
+  foregrounds untouched. Other 33 badges carried unchanged from r2.
+  Supersedes `03j_beige_box_standard_badges_r2` (kept as history).
 - `01i_beige_box_standard_items_r4` — rev 4 rework of `0x16` SP: approved
   HD SP lettering/panel kept; the tile frame is rebuilt at 4× to match the
   original 16×12 opaque item-tile layout values (pale top/left highlight,
