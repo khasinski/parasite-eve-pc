@@ -298,6 +298,9 @@ Latest lock:
 
 - When both **HD HUD** and **HD Menu Atlas** are enabled, the renderer keeps one HD
   page at a time: battles belong to `pe_hud_hd`, field/menus to `pe_menu_hd`.
+- Texture-windowed page draws (the game's `Draw_AllocColorGradient` popup/scrollbar
+  tiled swatch) stay on the native page path so the 32×32 texture window is respected
+  instead of showing the whole HD page behind popup panels.
 - Language packs still replace menu/dialogue text through `pe_lang`; this atlas only
   redraws the baked menu glyphs, icons and portrait.
 - Built from the USA disc layout; Japanese discs are untested.
