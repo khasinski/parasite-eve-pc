@@ -308,6 +308,8 @@ Latest lock:
 - Texture-windowed page draws (the game's `Draw_AllocColorGradient` popup/scrollbar
   tiled swatch) stay on the native page path so the 32×32 texture window is respected
   instead of showing the whole HD page behind popup panels.
+- The title overlay's initial Continue/Load memory-card screens are covered by the
+  `PE_HOOK_TITLE_FRAME` path, so slots, labels and dialogs use the HD menu glyphs too.
 - Language packs still replace menu/dialogue text through `pe_lang`; this atlas only
   redraws the baked menu glyphs, icons and portrait.
 - Built from the USA disc layout; Japanese discs are untested.

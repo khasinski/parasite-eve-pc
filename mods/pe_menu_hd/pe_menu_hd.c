@@ -146,9 +146,25 @@ static int on_frame(void *ctx, void *user) {
     return 0;
 }
 
+/* The title and initial Continue/Load memory-card screens run in the title
+ * overlay loop, not the field frame loop, so they never receive PE_HOOK_FRAME. */
+static int on_title_frame(void *ctx, void *user) {
+    (void)ctx; (void)user;
+    if (!s_enabled) {
+        if (s_page_hd_ready) {
+            Psyz_GpuSetPageHd(0, 0, 0, NULL, NULL, 0, 0, 0);
+            s_page_hd_ready = 0;
+        }
+        return 0;
+    }
+    (void)ensure_page_hd();
+    return 0;
+}
+
 static int menu_hd_init(void) {
     (void)load_page_images();
     pe_hook_add(PE_HOOK_FRAME, on_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_TITLE_FRAME, on_title_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_menu_begin("HD Menu Atlas");
     pe_menu_register_toggle(0, "HD Menu Atlas",
                             "Use the HD menu/system texture page (tpage 07, all menu glyphs, icons and Aya's portrait).",
