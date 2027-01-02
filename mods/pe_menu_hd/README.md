@@ -88,12 +88,29 @@ do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
 Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
-main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 61 locked
+main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 63 locked
 subgroup revision directories including superseded history).
 
 All 155 glyphs are now locked.
 
 Latest lock:
+- `01i_beige_box_standard_items_r4` — rev 4 rework of `0x16` SP: approved
+  HD SP lettering/panel kept; the tile frame is rebuilt at 4× to match the
+  original 16×12 opaque item-tile layout values (pale top/left highlight,
+  mid bevel, dark right/bottom shadow, original dark-red panel notch and
+  bottom beige lip; square corners, full alpha) so the main-menu **Key
+  Items** row uses the original beveled tile layout in HD. Other 30 item
+  cells carried unchanged from r3. Supersedes
+  `01i_beige_box_standard_items_r3` (kept as history).
+- `10a_menu_tab_letter_icons_r4` — rev 4 rework of `0x5E` B.P: top B/P
+  group rebuilt at 4× to the original 16×16 layout values (brown/olive
+  plate footprint `y=1..8`, B plaque `x=2..7`, P plaque `x=8..13`, bright
+  letter boxes B `x=3..7`/`y=2..8`, P `x=9..13`/`y=2..8`, old extra period
+  removed) while keeping the approved HD lettering style and gauge
+  (`y=9..13`); the maintainer's Bestiary crop (`u=2,v=1,w=6,h=8` drawn
+  9×12) therefore shows the original B-only layout in HD. Other four cells
+  carried unchanged from r3 (including the 0x5C SORT box rework).
+  Supersedes `10a_menu_tab_letter_icons_r3` (kept as history).
 - `10d_items_armor_ctx_v3` — rev 3 centering of `0x56` ITEM BOX / Items tab
   icon: shifted right +5 px inside the 64×64 cell so the main case body is
   horizontally centered in the 16×16 tile (solid bbox `x=11..51`, center `31`
