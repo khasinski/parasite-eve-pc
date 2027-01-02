@@ -1,84 +1,115 @@
-# HD Menu Atlas
+# HD HUD & Menu Mod
 
-Replaces the menu/system texture page (`PE.IMG` entry 9, texture page `0x07` at VRAM
-`448,0`, CLUT rows `34` and `227–253`) with a 4× HD reconstruction of every glyph
-in the resident glyph table: item icons, menu words, menu icons, numbers/marks,
-Game Over, and the 32×32 8bpp Aya portrait overlay (glyph `0x47`, tpage `0x87`).
+Replaces two texture pages with HD reconstructions through PsyZ's opt-in
+full-coverage page-HD renderer (`Psyz_GpuSetPageHdEx(...,
+PSYZ_PAGE_HD_FULL_COVERAGE)`):
+
+- **HD HUD** — `HUD_TIM` (texture page `0x34`, CLUT rows `0x1F8–0x1FF`, all 8
+  palettes), used by the battle HUD and the field-menu HP/PE status panel.
+- **HD Menu** — the menu/system page (`PE.IMG` entry 9, texture page `0x07` at
+  VRAM `448,0`, CLUT rows `34` and `227–253`): item icons, menu words, menu
+  icons, numbers/marks, Game Over, and the 32×32 8bpp Aya portrait overlay
+  (glyph `0x47`, tpage `0x87`).
+
+One mod entry — **HD HUD & Menu Mod** — owns both effects with independent
+toggles:
+
+- **HD HUD** (default on)
+- **HD Menu** (default on)
 
 ## Requirements
 
-- A mod-enabled build with the PsyZ opt-in full-coverage page-HD renderer changes
-  (`Psyz_GpuSetPageHdEx(..., PSYZ_PAGE_HD_FULL_COVERAGE)` from companion PR
-  khasinski/parasite-eve-psyz#58: page HD alpha preservation, `hdUV.z = 8` mode,
-  page-HD sprite path).
-- `internal_resolution >= 2` (4× recommended).
-- Generated page images:
-  - `menu_page_hd_clean.png` (1024×1024 premultiplied-alpha RGBA material)
-  - `menu_page_ref.png` (1024×1024 opaque native-colour reference)
+- A mod-enabled build with the PsyZ page-HD renderer changes from companion PR
+  khasinski/parasite-eve-psyz#58: opt-in full-coverage page mode
+  (`PSYZ_PAGE_HD_FULL_COVERAGE`, authored alpha preservation, `hdUV.z = 8`),
+  page-HD sprite support, per-page palette windows, texture-window fallback,
+  and multiple simultaneous page-HD slots (one 2048×2048 page plus smaller
+  1024×1024 pages).
+- `internal_resolution >= 2` (4× recommended; antialiasing works at 8×).
+- Generated page images (private local assets, not committed to the repository):
+  - `menu_page_hd_clean.png` (1024×1024 or 2048×2048 premultiplied-alpha RGBA material)
+  - `menu_page_ref.png` (same size opaque native-colour reference)
+  - `hud_page_hd_clean_all8.png` (2048×2048 premultiplied-alpha RGBA material)
+  - `hud_page_ref_clean_all8.png` (2048×2048 opaque native-colour reference)
 
-The images are derived from the game's own menu artwork and are not committed to the
-repository. Generate them locally from your own USA disc with:
-
-```sh
-python3 extracted_assets/menu_atlas_from_disc/extract_menu_atlas.py
-python3 extracted_assets/menu_atlas_from_disc/menu_hd/make_menu_atlas.py
-```
+The menu atlas is derived from the game's own menu artwork and built locally
+from `extracted_assets/menu_atlas_from_disc/` (see the locked ledger under
+`menu_hd/v4_locked/`; compiled release in `menu_hd/v5_release/`). The HUD atlas
+is regenerated from the original `HUD_TIM` reference data with
+`extracted_assets/hud_from_disc/hud_tim/make_clean_atlas.py`.
 
 ## Install
 
-Place the two page images in either location:
+Place all four page images in either location:
 
-- `<executable folder>/mods/pe_menu_hd/`
-- `<preferences>/mods/pe_menu_hd/`
+- `<executable folder>/mods/pe_hud_menu_hd/`
+- `<preferences>/mods/pe_hud_menu_hd/`
 
-or set `PE_MENU_HD_PAGE_DIR` to a folder containing them. The mod also looks in the
-private build tree path `extracted_assets/menu_atlas_from_disc/menu_hd/menu_page/`.
+The loader also falls back to the old standalone folders (`mods/pe_menu_hd/`,
+`mods/pe_hud_hd/`), the private `extracted_assets/` paths, and
+`PE_MENU_HD_PAGE_DIR` / `PE_HUD_HD_PAGE_DIR` overrides.
 
 Then start the game:
 
-1. Press **F1 → Manage mods → All mods** and enable **HD Menu Atlas**.
+1. Press **F1 → Manage mods → All mods** and enable **HD HUD & Menu Mod**.
 2. Restart the game.
-3. Toggle it later under **F1 → HD Menu Atlas → HD Menu Atlas**.
+3. Toggle each effect later under **F1 → HD HUD & Menu Mod**: **HD HUD** and
+   **HD Menu**.
 
 Expected log lines:
 
 ```text
-pe_menu_hd: loaded 4x HD menu page (1024x1024)
-pe_menu_hd: HD menu atlas active: tpage 0007, CLUT rows 34-253
+pe_hud_menu_hd: loaded HD menu page (1024x1024)
+pe_hud_menu_hd: loaded clean redrawn HD HUD pages (all 8 palettes, 2048x2048)
+pe_hud_menu_hd: started HD HUD & Menu Mod 1.0
+pe_hud_menu_hd: HD HUD active: tpage 0034, palettes 1f8-1ff
+pe_hud_menu_hd: HD Menu active: tpage 0007, CLUT rows 34-253
 ```
 
-## Atlas layout
+Old standalone toggle settings migrate once: `HD HUD/HD HUD` becomes
+`pe_hud_menu_hd/hud`, `HD Menu Atlas/HD Menu Atlas` becomes
+`pe_hud_menu_hd/menu`, and an old Manage-mods disable row carries over to
+`Manage mods/HD HUD & Menu Mod`.
+
+## HD Menu Atlas layout
 
 - Native source: `PE.IMG` entry 9 raw image at VRAM `(448, 0)`, 64×254 halfwords:
   256×254 4bpp pixels (128 bytes/row), plus the 32×32 8bpp portrait sharing the
   VRAM bytes in texel rectangle `(0,152)–(32,184)`.
 - HD material: 1024×1024, 4× native texel coordinates, premultiplied alpha.
-- Exact vector trace (v4): every glyph's native palette-index bitmap from PE.IMG
-  entry 9 is traced 1:1 into smooth cubic Bézier vector contours with Potrace,
-  one colour layer per exact CLUT RGB value from the glyph-table CLUT words (VRAM
-  rows 34 and 227–253; row-227 64-colour palette for the 8bpp portrait). No font
-  or shape substitutions: the original pixel-font letterforms, gradient ribbons,
-  Game Over swash, icons and Aya portrait are preserved with crisp antialiased
-  vector edges.
-- Detail/sharpness pass (v5): the v4 SVG render is passed through local
-  Real-ESRGAN x4plus-anime (ncnn Vulkan) to turn the traced pictograms into clean
-  shaded illustrations (guns gain trigger/slide/barrel shading; the portrait gains
-  detailed hair/face rendering; icons and lettering gain crisp highlights) while
-  preserving the exact layout and silhouettes. The default page is 1024×1024 (4×);
-  optional 8× files are generated for `internal_resolution 8`:
+- The compiled page is the locked-cell **v5** atlas rebuilt from all active
+  locked cells in `v4_locked/status.json` (155/155 glyphs). Its 4× cells preserve
+  the original native silhouettes, positions, layout and CLUT-derived palette
+  identity; see the lock history below and `menu_hd/v5_release/` for the release
+  manifest and original-vs-v5 A/B sheets.
+- Optional 8× files exist for `internal_resolution 8`:
   `menu_page_hd_clean_8x.png` + `menu_page_ref_8x.png` (rename to the main
-  filenames or point `PE_MENU_HD_PAGE_DIR` at a folder holding them).
-- The generator also writes the editable vector source
-  `menu_page/menu_page_hd_clean.svg` (1024×1024 viewBox), which can be imported
-  into Inkscape or Blender. The mod accepts either 1024×1024 or 2048×2048 pages.
-- No page windows: texel `(u,v)` maps directly to the HD page at
+  filenames or point `PE_MENU_HD_PAGE_DIR` at a folder holding them). The mod
+  accepts either 1024×1024 or 2048×2048 menu pages.
+- No menu page windows: texel `(u,v)` maps directly to the HD page at
   `page_size / 256` pixels per native texel (4 pixels at 1024×1024, 8 at
   2048×2048), so the same single image serves all 92 glyph CLUTs and the portrait.
 - The HD material uses premultiplied alpha and full-coverage mode draws that
   authored alpha directly. The native fallback keeps PS1 palette transparency
   (`0x0000` see-through, non-zero palette entries opaque), so item icons with an
   opaque backdrop and Aya's portrait keep their backgrounds.
-- CLUT rows 34 and 227–253 are embedded in the page and are never drawn as texture.
+
+
+## HD HUD Atlas layout
+
+- Native source: `HUD_TIM`, 256×32, 4bpp, 8 palette rows × 16 colours.
+- Native page-local vertical range: `v = 224..255`.
+- HD scale: 4×; one palette strip is 1024×128.
+- Material page: 2048×2048 premultiplied-alpha RGBA.
+- Palette strip `r` at `(0, 896 + r * 128)` (`896 = 224 * 4`).
+- Page windows: 128 entries, each palette row mapped to `x=0`, `y=r*128`,
+  `size=1024`.
+- Main text colour: palette index 14; highlight fill 13 (or 9 for the blank
+  highlight); numerals 6; pointer ring 15.
+- Text font: `LiberationSerif-BoldItalic.ttf`; Roman numerals:
+  `LiberationSerif-Bold.ttf`.
+- Every game sprite rectangle has a transparent 1 HD-pixel border. Text is fitted
+  inside the original bright-pixel bounding box inset by 1 HD pixel.
 
 ## Locked HD asset subsets
 
@@ -357,20 +388,27 @@ Latest lock:
 
 ## Compatibility
 
-- PsyZ keeps one HD texture page active at a time. HD Menu Atlas stands down during
-  battles so `pe_hud_hd` can show the battle HUD; the menu page resumes on the next
-  field frame. Both mods also draw different pages in the field menu (menu glyphs vs
-  the HP/PE status panel), so they cannot both be active there at once until multi-page
-  support exists.
-- Texture-windowed page draws (the game's `Draw_AllocColorGradient` popup/scrollbar
-  tiled swatch) stay on the native page path so the 32×32 texture window is respected
-  instead of showing the whole HD page behind popup panels.
-- The title overlay's initial Continue/Load memory-card screens are covered by the
-  `PE_HOOK_TITLE_FRAME` path, so slots, labels and dialogs use the HD menu glyphs too.
-- Language packs still replace menu/dialogue text through `pe_lang`; this atlas only
-  redraws the baked menu glyphs, icons and portrait.
-- Built from the USA disc layout; Japanese discs are untested.
+- PsyZ page-HD holds separate active pages (one 2048×2048 page and several
+  1024×1024 pages), so **HD HUD** and **HD Menu** can both be active at once:
+  the field menu shows the HD menu atlas and the HD HP/PE status panel
+  simultaneously; battles show the HD HUD while the menu page stands down
+  until the next field frame.
+- Texture-windowed page draws (the game's `Draw_AllocColorGradient` popup/
+  scrollbar tiled swatch) stay on the native page path so the 32×32 texture
+  window is respected instead of showing the whole HD page behind popup panels.
+- The title overlay's initial Continue/Load memory-card screens are covered by
+  the `PE_HOOK_TITLE_FRAME` path, so slots, labels and dialogs use the HD menu
+  glyphs too.
+- HD HUD is used by both the battle HUD and the field-menu HP/PE status panel.
+  Its baked English words are still the original bitmap strings; language packs
+  replace menu/dialogue text through `pe_lang`, not `HUD_TIM`. Localizing HUD
+  words would require regenerating the HUD atlas against the translated strings.
+- Built from the USA disc layouts; Japanese discs are untested for the HUD atlas.
+- Legacy standalone install folders (`mods/pe_menu_hd/`, `mods/pe_hud_hd/`),
+  environment variables (`PE_MENU_HD_PAGE_DIR`, `PE_HUD_HD_PAGE_DIR`) and old
+  F1 toggle/Manage-mods keys are still accepted and migrated once.
 
 ## Credits
 
-- Parasite Eve and its original menu artwork belong to Square Enix.
+- Parasite Eve and its original HUD/menu artwork belong to Square Enix.
+- The HD HUD generator uses Liberation Serif font families (SIL Open Font License).

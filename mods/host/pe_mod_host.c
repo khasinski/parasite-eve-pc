@@ -101,6 +101,9 @@ static void pe_host_start(const PeHookInit *init) {
     pe_menu_alias_setting(PE_MENU_MANAGE "/PE Enhancements: battle rewards", PE_MENU_MANAGE "/PE Enhancements: economy");
     pe_menu_alias_setting(PE_MENU_MANAGE "/PE Enhancements: Mod Catalog", PE_MENU_MANAGE "/PE Enhancements: economy");
     pe_menu_alias_setting(PE_MENU_MANAGE "/PE Enhancements: shops", PE_MENU_MANAGE "/PE Enhancements: economy");
+    /* HD HUD and HD Menu merged into one mod entry: keep an old Manage mods choice. */
+    pe_menu_alias_setting(PE_MENU_MANAGE "/HD HUD & Menu Mod", PE_MENU_MANAGE "/HD Menu Atlas");
+    pe_menu_alias_setting(PE_MENU_MANAGE "/HD HUD & Menu Mod", PE_MENU_MANAGE "/HD HUD");
     pe_pages_describe();
     pe_registry_reset(); /* bind registry affinity before any provider initialization */
     pe_extension_install();
