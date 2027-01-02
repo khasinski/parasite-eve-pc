@@ -87,11 +87,16 @@ Approved HD remaster subsets are kept locally under
 do not publish game-derived artwork). The authoritative ledger is
 `v4_locked/status.json`, with a human-readable summary in `v4_locked/README.md`.
 
+**Compiled atlas version: v5** (final locked-cell rebuild from the
+`v4_locked` ledger).
+
 Current lock status: **155 / 155 glyphs locked**, **0 pending**, across 1 locked
 main group (11 glyphs) and 31 active locked subgroups (144 glyphs; 63 locked
 subgroup revision directories including superseded history).
 
-All 155 glyphs are now locked.
+All 155 glyphs are now locked. The compiled v5 page, release manifest, and
+original-vs-v5 A/B sheets are kept locally under
+`menu_hd/v5_release/` and `menu_hd/comparisons/`.
 
 Latest lock:
 - `01i_beige_box_standard_items_r4` — rev 4 rework of `0x16` SP: approved
