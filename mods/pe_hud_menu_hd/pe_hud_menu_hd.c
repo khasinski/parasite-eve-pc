@@ -254,6 +254,17 @@ static int on_title_frame(void *ctx, void *user) {
     return 0;
 }
 
+/* The title's memory-card Select Slot/File list screens run in the game's
+ * native menu loop (Menu_RunFrameWithArg), which does not call PE_HOOK_FRAME or
+ * PE_HOOK_TITLE_FRAME. Refresh the page state from this existing menu draw
+ * hook as well so live toggle changes reach those screens. */
+static int on_menu_draw(void *ctx, void *user) {
+    (void)ctx; (void)user;
+    update_hud_page();
+    update_menu_page(pe_in_battle());
+    return 0;
+}
+
 static int hud_menu_hd_init(void) {
     (void)load_pages();
     /* Keep old standalone-toggle settings when they exist. */
@@ -262,6 +273,7 @@ static int hud_menu_hd_init(void) {
     pe_hook_add(PE_HOOK_BATTLE_HUD, on_battle_hud, NULL, PE_PRIORITY_LATE, MOD_ID);
     pe_hook_add(PE_HOOK_FRAME, on_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_hook_add(PE_HOOK_TITLE_FRAME, on_title_frame, NULL, PE_PRIORITY_NORMAL, MOD_ID);
+    pe_hook_add(PE_HOOK_MENU_DRAW, on_menu_draw, NULL, PE_PRIORITY_NORMAL, MOD_ID);
     pe_menu_begin(PAGE_NAME);
     pe_menu_register_toggle_key(NULL, MOD_ID "/hud", "HD HUD",
                                 "Use the clean redrawn full 4x HD HUD atlas (battle HUD and field-menu HP/PE panel).",
